@@ -1,5 +1,5 @@
 -- =====================================================================
--- 02 INVENTORY — categories, equipment, components, transfers, consumables
+-- 02 INVENTORY: categories, equipment, components, transfers, consumables
 --
 -- EER constructs in this module
 --   * Recursive 1:N on EQUIPMENT_CATEGORY (category tree).

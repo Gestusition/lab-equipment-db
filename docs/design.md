@@ -13,12 +13,12 @@ the additions were listed as future work in v1 (transfer history and charging).
 |---|---|---|
 | Entity types | 11 | 31 (incl. 9 subclasses, 1 weak entity, 1 category) |
 | Specializations | 1 (d, total) | 4: d-total (equipment), o-partial (equipment), o-partial (person), d-total (maintenance) |
-| Category (union type) | – | EQUIPMENT_OWNER ⊆ DEPARTMENT ∪ LABORATORY ∪ FUNDING_GRANT |
-| Weak entity | – | EQUIPMENT_COMPONENT |
+| Category (union type) | - | EQUIPMENT_OWNER ⊆ DEPARTMENT ∪ LABORATORY ∪ FUNDING_GRANT |
+| Weak entity | - | EQUIPMENT_COMPONENT |
 | Ternary relationship | (implicit in RESERVATION) | AUTHORIZATION (trainee, assessor, instrument), RESERVATION as reified BOOKS |
-| Recursive relationships | – | SUBCATEGORY_OF, PART_OF, ADVISES |
+| Recursive relationships | - | SUBCATEGORY_OF, PART_OF, ADVISES |
 | 1:1 relationships | ACTUAL_USE | ACTUAL_USE, MANAGES, RESOLVES, BILLS, PROMOTED_TO |
-| Composite / multivalued / derived attributes | – | name, period / phone / full_name, hours_used, next_due, amount, remaining, quantity |
+| Composite / multivalued / derived attributes | - | name, period / phone / full_name, hours_used, next_due, amount, remaining, quantity |
 | Relations | 12 | 37 tables (+ 13 monthly audit partitions), 2 subtype views, 17 report views |
 
 ## 2. Mapping of each EER construct

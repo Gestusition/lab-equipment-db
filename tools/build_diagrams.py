@@ -3,8 +3,9 @@
   * EER v2 (overview + six module pages) from docs/eer/build_eer.py
     (this also refreshes docs/EER_v2.html; no PDF is produced)
   * Relational schema diagrams, one per PostgreSQL schema, read from the
-    LIVE database catalog — tables, columns, PK / FK / UNIQUE, foreign-key
-    lines, row counts; report views with the tables they read
+    LIVE database catalog: tables, columns, PK / FK / UNIQUE, foreign-key
+    lines, row counts, trigger counts; report views with the tables they read
+  * Every trigger (table, timing and events, condition, function)
   * The test results stored in test.result
 
 Everything is regenerated on every run, so the page always matches the code.
@@ -12,10 +13,12 @@ Everything is regenerated on every run, so the page always matches the code.
     python tools/build_diagrams.py --psql <psql.exe> --port 5433 --db labdb --out output
 """
 import argparse
+import base64
 import datetime as dt
 import html
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -36,7 +39,7 @@ EDGE_COLORS = ["#2563eb", "#dc2626", "#059669", "#d97706", "#7c3aed", "#db2777",
                "#9333ea", "#ea580c", "#0d9488", "#4f46e5"]
 
 MONO = "Consolas, 'Cascadia Mono', Menlo, monospace"
-SANS = "'Segoe UI', Helvetica, Arial, sans-serif"
+SANS = "Inter, 'Segoe UI', Helvetica, Arial, sans-serif"
 CH = 7.1          # width of one monospace character at 12px
 ROW, HEAD, PAD = 19, 30, 10
 COL_GAP, BOX_GAP = 150, 34
@@ -80,6 +83,13 @@ SELECT json_build_object(
    JOIN pg_class tc ON tc.oid = k.confrelid JOIN pg_namespace tn ON tn.oid = tc.relnamespace
    WHERE k.contype = 'f' AND k.conparentid = 0 AND NOT sc.relispartition
      AND sn.nspname IN (SELECT nspname FROM s)),
+ 'triggers', (SELECT coalesce(json_agg(json_build_object(
+     'schema', n.nspname, 'table', c.relname, 'name', t.tgname, 'def', pg_get_triggerdef(t.oid),
+     'function', t.tgfoid::regproc::text, 'enabled', t.tgenabled <> 'D')
+     ORDER BY n.nspname, c.relname, t.tgname), '[]'::json)
+   FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+   WHERE NOT t.tgisinternal AND t.tgparentid = 0 AND NOT c.relispartition
+     AND n.nspname IN (SELECT nspname FROM s)),
  'objects', (SELECT json_object_agg(nspname, json_build_object(
      'functions', (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = s.oid AND p.prokind IN ('f','p')
                    AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid=p.oid AND d.deptype='e')),
@@ -115,6 +125,32 @@ def psql_json(args, sql):
 
 def esc(s):
     return html.escape(str(s), quote=True)
+
+
+TRIGGER_RE = re.compile(r"CREATE (?:CONSTRAINT )?TRIGGER \S+ (.*?) ON \S+ (.*?)\s*EXECUTE (?:FUNCTION|PROCEDURE) ", re.S)
+
+
+def wbr(s):
+    """Escapes s and lets long snake_case names wrap after underscores and dots."""
+    return esc(s).replace("_", "_<wbr>").replace(".", ".<wbr>")
+
+
+def trigger_parts(tr):
+    """Splits pg_get_triggerdef() into (events, level, deferred, when-condition)."""
+    m = TRIGGER_RE.match(tr["def"])
+    if not m:
+        return tr["def"], "", False, ""
+    events, rest = m.group(1), m.group(2)
+    level = "row" if "FOR EACH ROW" in rest else "statement"
+    w = re.search(r"WHEN \((.*)\)\s*$", rest, re.S)
+    return events, level, "INITIALLY DEFERRED" in rest, (w.group(1) if w else "")
+
+
+def triggers_by_table(cat):
+    out = {}
+    for tr in cat.get("triggers") or []:
+        out.setdefault((tr["schema"], tr["table"]), []).append(tr)
+    return out
 
 
 # ===================================================================== relational diagrams
@@ -200,11 +236,22 @@ def relational_svg(schema, cat):
     views = [t for t in tables if t["kind"] in ("v", "m")]
     fks = [f for f in cat["fks"] if f["src_schema"] == schema]
     local = {t["name"] for t in base}
+    trg = triggers_by_table(cat)
+    ntrg = sum(len(v) for (s, _), v in trg.items() if s == schema)
+
+    def trg_note(name):
+        n = len(trg.get((schema, name), []))
+        return f" · {n} trigger{'s' if n != 1 else ''}" if n else ""
+
+    def trg_tip(name):
+        ts = trg.get((schema, name), [])
+        return "triggers: " + ", ".join(f'{t["name"]} ({trigger_parts(t)[0]})' for t in ts) if ts else ""
 
     boxes = {}
     for t in base:
-        sub = ("partitioned · " if t["partitioned"] else "") + f'{t["rows"]:,} rows'
+        sub = ("partitioned · " if t["partitioned"] else "") + f'{t["rows"]:,} rows' + trg_note(t["name"])
         boxes[t["name"]] = Box(f"{schema}.{t['name']}", t["name"], t["columns"], "table", color, sub)
+        boxes[t["name"]].tips = [trg_tip(t["name"])]
     stubs = {}
     for f in fks:
         if f["tgt_schema"] != schema:
@@ -299,9 +346,9 @@ def relational_svg(schema, cat):
         for t in views:
             uses = ", ".join(sorted(t["uses"] or []))
             kind = "materialized view" if t["kind"] == "m" else "view"
-            sub = kind + (f' · {t["rows"]:,} rows' if t["rows"] is not None else "")
+            sub = kind + (f' · {t["rows"]:,} rows' if t["rows"] is not None else "") + trg_note(t["name"])
             bx = Box(f"{schema}.{t['name']}", t["name"], t["columns"], "view", color, sub)
-            bx.uses = uses
+            bx.tips = [f"reads: {uses}" if uses else "", trg_tip(t["name"])]
             if vx + bx.w > maxw and vx > 40:
                 vx, vy, rowh = 40, vy + rowh + BOX_GAP, 0
             bx.x, bx.y = vx, vy
@@ -319,9 +366,10 @@ def relational_svg(schema, cat):
              'orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker></defs>',
              f'<rect width="100%" height="100%" fill="#fff"/>',
              f'<text x="40" y="40" font-family="{SANS}" font-size="22" font-weight="700" fill="#0f172a">'
-             f'Schema <tspan fill="{color}">{esc(schema)}</tspan> — relational model</text>',
+             f'Schema <tspan fill="{color}">{esc(schema)}</tspan> - relational model</text>',
              f'<text x="40" y="64" font-family="{SANS}" font-size="12.5" fill="#475569">{esc(SCHEMA_TITLE.get(schema, ""))}'
-             f' · {len(base)} tables, {len(views)} views, {len(fks)} foreign keys · read from the live catalog</text>']
+             f' · {len(base)} tables, {len(views)} views, {len(fks)} foreign keys, {ntrg} trigger{"s" if ntrg != 1 else ""}'
+             f' · read from the live catalog</text>']
     # edges first (under boxes)
     for i, f in enumerate(fks):
         a = boxes[f["src"]]
@@ -337,14 +385,28 @@ def relational_svg(schema, cat):
                      f'cy="{sy}" r="2.8" fill="{ec}"/>')
     for b in all_boxes:
         s = b.svg()
-        if getattr(b, "uses", ""):
-            s = s.replace("</g>", f'<title>reads: {esc(b.uses)}</title></g>', 1)
+        tip = "\n".join(x for x in getattr(b, "tips", []) if x)
+        if tip:
+            s = s.replace("</g>", f'<title>{esc(tip)}</title></g>', 1)
         parts.append(s)
     parts.append("</svg>")
     return "".join(parts)
 
 
 # ===================================================================== page
+FONT_FILE = os.path.join(ROOT, "tools", "fonts", "InterVariable.woff2")   # Inter 4.1, SIL OFL (tools/fonts/Inter-LICENSE.txt)
+
+
+def font_face():
+    """Inter embedded as base64, so the page needs no font download and works offline."""
+    if not os.path.exists(FONT_FILE):
+        return ""
+    with open(FONT_FILE, "rb") as f:
+        data = base64.b64encode(f.read()).decode("ascii")
+    return ("@font-face { font-family:Inter; font-style:normal; font-weight:100 900; font-display:swap;"
+            f" src:url(data:font/woff2;base64,{data}) format('woff2'); }}")
+
+
 def build_page(cat, tests, eer_pages, out_dir, git_rev):
     schemas = sorted({t["schema"] for t in cat["tables"]},
                      key=lambda s: (SCHEMA_ORDER.index(s) if s in SCHEMA_ORDER else 99, s))
@@ -353,14 +415,16 @@ def build_page(cat, tests, eer_pages, out_dir, git_rev):
 
     def section(sid, group, title, svg, note=""):
         nav.append((group, sid, title))
-        sections.append(f'<section class="diag" id="{sid}"><header><h2>{esc(title)}</h2><span class="note">{esc(note)}</span>'
-                        f'<div class="tools"><button data-z="-">−</button><button data-z="fit">Fit</button>'
-                        f'<button data-z="1">100%</button><button data-z="+">+</button>'
-                        f'<button data-z="full">⛶</button><button data-z="svg">SVG ↓</button></div></header>'
-                        f'<div class="view">{svg}</div></section>')
+        sections.append(f'<section class="diag" id="{sid}"><header><div><h2>{esc(title)}</h2>'
+                        f'<p class="note">{esc(note)}</p></div>'
+                        f'<div class="tools"><button data-z="-" title="Zoom out">−</button>'
+                        f'<button data-z="fit">Fit</button><button data-z="1">100%</button>'
+                        f'<button data-z="+" title="Zoom in">+</button><button data-z="full" title="Full screen">⛶</button>'
+                        f'<button data-z="svg">SVG ↓</button></div></header>'
+                        f'<div class="card view">{svg}</div></section>')
 
     for i, pg in enumerate(eer_pages):
-        head, _, sub = pg.title.partition("—")
+        head, _, sub = pg.title.partition(" - ")
         if i:
             name, _, rest = sub.strip().partition(":")
             title, sub = f"{head.strip()} · {name.strip().lower()}", rest.strip()
@@ -386,25 +450,46 @@ def build_page(cat, tests, eer_pages, out_dir, git_rev):
         f'<td>{sum(t["rows"] or 0 for t in cat["tables"] if t["schema"] == s and t["kind"] in "rp"):,}</td></tr>'
         for s in schemas)
     test_rows = "".join(
-        f'<tr class="{"ok" if t["passed"] else "bad"}"><td>{t["test_no"]}</td><td>{esc(t["module"])}</td>'
+        f'<tr class="{"" if t["passed"] else "bad"}"><td>{t["test_no"]}</td><td>{esc(t["module"])}</td>'
         f'<td>{esc(t["name"])}</td><td><code>{esc(t["expected"])}</code></td><td><code>{esc(t["observed"])}</code></td>'
-        f'<td>{"PASS" if t["passed"] else "FAIL"}</td></tr>' for t in tests)
+        f'<td><span class="pill {"ok" if t["passed"] else "bad"}">{"PASS" if t["passed"] else "FAIL"}</span></td></tr>'
+        for t in tests)
+    triggers = sorted(cat.get("triggers") or [],
+                      key=lambda t: (SCHEMA_ORDER.index(t["schema"]) if t["schema"] in SCHEMA_ORDER else 99,
+                                     t["schema"], t["table"], t["name"]))
+    trg_rows = []
+    for t in triggers:
+        events, level, deferred, when = trigger_parts(t)
+        flags = level + (" · deferred constraint" if deferred else "") + ("" if t["enabled"] else " · disabled")
+        trg_rows.append(
+            f'<tr><td><span class="dot" style="background:{SCHEMA_COLOR.get(t["schema"], "#475569")}"></span>'
+            f'{esc(t["schema"])}</td><td><code>{wbr(t["table"])}</code></td><td><code>{wbr(t["name"])}</code></td>'
+            f'<td>{esc(events)}<div class="sub">{esc(flags)}</div>'
+            + (f'<div class="sub">when <code>{esc(when)}</code></div>' if when else "")
+            + f'</td><td><code>{wbr(t["function"])}()</code></td></tr>')
+    trg_rows = "".join(trg_rows)
     nav.append(("Results", "summary", "Summary & objects"))
+    nav.append(("Results", "triggers", f"Triggers ({len(triggers)})"))
     nav.append(("Results", "tests", f"Tests ({passed}/{len(tests)})"))
 
     groups, nav_html = [], []
     for g, sid, title in nav:
         if g not in groups:
+            if groups:
+                nav_html.append("</div>")
             groups.append(g)
-            nav_html.append(f"<h3>{esc(g)}</h3>")
-        nav_html.append(f'<a href="#{sid}">{esc(title)}</a>')
+            nav_html.append(f'<div class="group"><h3>{NAV_ICON.get(g, "")}<span>{esc(g)}</span></h3>')
+        nav_html.append(f'<a href="#{sid}" data-g="{esc(g)}">{esc(title)}</a>')
+    nav_html.append("</div>")
 
     now = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     page = PAGE.format(
-        nav="".join(nav_html), sections="".join(sections), now=now, rev=esc(git_rev),
-        server=esc(cat["server"].split(",")[0]), db=esc(cat["database"]),
+        font_face=font_face(),
+        nav="".join(nav_html), sections="".join(sections), now=now, rev=esc(git_rev.split()[0]), dirty=" +" if " " in git_rev else "",
+        server=esc(" ".join(cat["server"].split()[:2])), db=esc(cat["database"]),
         ntab=ntab, nview=nview, nfk=len(cat["fks"]), nrows=f"{nrows:,}", passed=passed, total=len(tests),
         failed_cls="bad" if failed else "ok", obj_rows=obj_rows, test_rows=test_rows,
+        trg_rows=trg_rows, ntrg=len(triggers),
         neer=len(eer_pages), nrel=len(schemas))
     path = os.path.join(out_dir, "diagrams.html")
     with open(path, "w", encoding="utf-8") as f:
@@ -412,66 +497,206 @@ def build_page(cat, tests, eer_pages, out_dir, git_rev):
     return path, len(eer_pages) + len(schemas)
 
 
+def _icon(d):
+    return ('<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" '
+            f'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{d}</svg>')
+
+
+NAV_ICON = {
+    "EER v2 (conceptual)": _icon('<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>'
+                                 '<path d="M10 6.5h4a3 3 0 0 1 3 3V14"/>'),
+    "Relational schema (live DB)": _icon('<ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13"/>'
+                                         '<path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>'),
+    "Results": _icon('<path d="M21 12a9 9 0 1 1-5.3-8.2"/><path d="m9 11 3 3L22 4"/>'),
+}
+
 PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Lab DB — all diagrams</title>
+<title>Lab DB - all diagrams</title>
 <style>
-:root {{ --bg:#eef1f5; --panel:#fff; --ink:#0f172a; --mute:#64748b; --line:#dbe1e8; --accent:#2563eb; }}
+{font_face}
+:root {{
+  --primary:#3970ff; --primary-10:rgba(57,112,255,.1);
+  --ink:#181a1e; --heading:#101828; --text:#404146; --text-2:#515357; --mute:#717377; --faint:#a0a1a6;
+  --line:#eff1f5; --card-line:rgba(3,7,18,.1); --fill:rgba(3,7,18,.03); --fill-hover:rgba(3,7,18,.06);
+  --ok:#15803d; --ok-bg:#f0fdf4; --bad:#b91c1c; --bad-bg:#fef2f2;
+  --sans:Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
+  --display:var(--sans);
+  --mono:Consolas, "Cascadia Mono", Menlo, "DejaVu Sans Mono", monospace;
+  --header:68px; --sidebar:18rem;
+}}
 * {{ box-sizing:border-box }}
-body {{ margin:0; font:14px/1.45 'Segoe UI', Helvetica, Arial, sans-serif; color:var(--ink); background:var(--bg); }}
-nav {{ position:fixed; inset:0 auto 0 0; width:250px; overflow:auto; background:#0f172a; color:#cbd5e1; padding:18px 14px; }}
-nav .brand {{ color:#fff; font-weight:700; font-size:15px; margin-bottom:4px }}
-nav .meta {{ font-size:11.5px; color:#94a3b8; margin-bottom:10px }}
-nav h3 {{ font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:#64748b; margin:18px 0 6px }}
-nav a {{ display:block; color:#e2e8f0; text-decoration:none; padding:5px 9px; border-radius:6px; font-size:13.5px }}
-nav a:hover, nav a.on {{ background:#1e293b; color:#fff }}
-main {{ margin-left:250px; padding:22px 26px 60px; }}
-.cards {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; margin-bottom:18px }}
-.card {{ background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px 14px }}
-.card b {{ display:block; font-size:24px }} .card span {{ color:var(--mute); font-size:12.5px }}
-.card.ok b {{ color:#15803d }} .card.bad b {{ color:#b91c1c }}
-section {{ background:var(--panel); border:1px solid var(--line); border-radius:12px; margin:0 0 22px; overflow:hidden; scroll-margin-top:14px }}
-section header {{ display:flex; align-items:center; gap:12px; padding:10px 14px; border-bottom:1px solid var(--line); flex-wrap:wrap }}
-section h2 {{ font-size:16px; margin:0 }} .note {{ color:var(--mute); font-size:12.5px; flex:1 }}
-.tools button {{ border:1px solid var(--line); background:#f8fafc; border-radius:6px; padding:3px 9px; cursor:pointer; font:inherit; font-size:12.5px }}
-.tools button:hover {{ background:#e2e8f0 }}
-.view {{ overflow:auto; max-height:86vh; background:#fff; cursor:grab }}
+html {{ scroll-padding-top:calc(var(--header) + 24px) }}
+body {{ margin:0; font:16px/24px var(--sans); color:var(--text); background:#fff; -webkit-font-smoothing:antialiased; }}
+a {{ color:inherit; text-decoration:none }}
+.ic {{ width:16px; height:16px; flex:none }}
+
+/* ---------- header */
+.top {{ position:sticky; top:0; z-index:30; background:rgba(255,255,255,.92); backdrop-filter:blur(8px);
+        border-bottom:1px solid var(--line); }}
+.top .bar {{ height:var(--header); display:flex; align-items:center; gap:16px; padding:0 32px 0 28px; }}
+.brand {{ display:flex; align-items:center; gap:10px; margin-right:16px; font:600 17px/24px var(--display); color:var(--ink); letter-spacing:-.3px; white-space:nowrap }}
+.brand .ic {{ width:22px; height:22px; color:var(--primary) }}
+.bar .mid {{ flex:1; display:flex; justify-content:center; gap:12px }}
+.search {{ position:relative; width:262px; height:36px; display:flex; align-items:center; gap:8px; padding:0 12px 0 14px;
+           background:var(--fill); border-radius:8px; color:var(--mute); font-size:14px; }}
+.search:focus-within {{ box-shadow:0 0 0 2px var(--primary-10); }}
+.search input {{ all:unset; flex:1; min-width:0; color:var(--ink); font:14px/24px var(--sans) }}
+.search input::placeholder {{ color:var(--mute) }}
+.search kbd {{ font:600 12px/16px var(--sans); color:var(--mute) }}
+.chip {{ height:36px; display:flex; align-items:center; gap:6px; padding:0 12px; border-radius:8px; background:#fff;
+         border:1px solid var(--card-line); font-size:14px; color:var(--mute); white-space:nowrap }}
+.chip b {{ color:var(--text); font-weight:500 }}
+.bar .right {{ display:flex; align-items:center; gap:12px }}
+.btn {{ display:flex; align-items:center; gap:8px; white-space:nowrap; font:500 14px/20px var(--sans); padding:8px 14px;
+        border-radius:8px; color:#27282d; background:var(--fill) }}
+.btn:hover {{ background:rgba(3,7,18,.1) }}
+.btn.primary {{ background:var(--primary); color:#fff }} .btn.primary:hover {{ background:#2f62e8 }}
+.btn.primary.bad {{ background:var(--bad) }}
+.panel-btn {{ width:32px; height:32px; flex:none; display:grid; place-items:center; border:0; border-radius:8px; background:none;
+              color:var(--mute); cursor:pointer }}
+.panel-btn:hover {{ background:var(--fill); color:var(--ink) }} .panel-btn .ic {{ width:18px; height:18px }}
+.panel-btn.toc-btn {{ display:none }}
+html.nav-hidden .sidebar {{ display:none }} html.toc-hidden .toc {{ display:none !important }}
+
+/* ---------- layout */
+.layout {{ display:flex; padding:0 20px }}
+.sidebar {{ position:sticky; top:var(--header); height:calc(100vh - var(--header)); width:var(--sidebar); flex:none;
+            overflow-y:auto; border-right:1px solid var(--line); padding:20px 20px 40px 0; }}
+.group + .group {{ border-top:1px solid var(--line); margin-top:16px; padding-top:20px }}
+.group h3 {{ display:flex; align-items:center; gap:10px; margin:0 0 10px; padding-left:16px;
+             font:700 12px/16px var(--sans); color:var(--ink) }}
+.group h3 .ic {{ width:14px; height:14px }}
+.group a {{ display:block; padding:6px 12px 6px 16px; border-radius:8px; font-size:14px; line-height:20px; color:var(--text) }}
+.group a:hover {{ background:var(--fill) }}
+.group a.on {{ background:var(--primary-10); color:var(--primary) }}
+.group a.hide, .group.hide {{ display:none }}
+.content {{ flex:1; min-width:0; padding:40px 40px 96px 88px }}
+.toc {{ display:none }}
+@media (min-width:1440px) {{
+  .panel-btn.toc-btn {{ display:grid }}
+  .toc {{ display:block; position:sticky; top:var(--header); height:calc(100vh - var(--header)); width:15rem; flex:none;
+          overflow-y:auto; padding:40px 0 40px 32px }}
+  .toc h2 {{ display:flex; align-items:center; gap:8px; margin:0 0 12px; font:500 14px/24px var(--display); color:var(--text) }}
+  .toc a {{ display:block; padding:4px 0; font-size:14px; line-height:20px; color:var(--text-2) }}
+  .toc a:hover {{ color:var(--ink) }} .toc a.on {{ color:var(--primary) }} .toc a.hide {{ display:none }}
+}}
+
+/* ---------- page head */
+.hero {{ max-width:46rem }}
+h1 {{ margin:0; font:600 30px/36px var(--display); letter-spacing:-.75px; color:var(--ink) }}
+.lead {{ margin:8px 0 0; font-size:16px; line-height:26px; color:var(--text) }}
+.meta {{ margin:6px 0 0; font-size:13px; line-height:20px; color:var(--mute) }}
+.card {{ background:#fff; border:1px solid var(--card-line); border-radius:8px; overflow:hidden }}
+.stats {{ margin:28px 0 0; display:grid; grid-template-columns:repeat(6,1fr); gap:1px; background:var(--line) }}
+.stats > div {{ background:#fff; padding:14px 18px }}
+.stats dt {{ font-size:13px; line-height:20px; color:var(--mute) }}
+.stats dd {{ margin:2px 0 0; font:600 20px/28px var(--display); letter-spacing:-.4px; color:var(--ink);
+             font-variant-numeric:tabular-nums }}
+.stats .ok dd {{ color:var(--ok) }} .stats .bad dd {{ color:var(--bad) }}
+.keys {{ margin:14px 0 0; display:flex; flex-wrap:wrap; align-items:center; gap:6px 18px; font-size:13px; line-height:20px; color:var(--mute) }}
+.keys > span {{ display:inline-flex; align-items:center; gap:6px }}
+.k {{ font:700 10.5px/16px var(--sans); font-style:normal; padding:0 5px; border-radius:4px }}
+.k.pk {{ color:#b45309; background:#fef3e2 }} .k.fk {{ color:#2563eb; background:#eaf1ff }} .k.uq {{ color:#7c3aed; background:#f3edff }}
+.k.dash {{ width:18px; height:12px; padding:0; border:1.5px dashed var(--faint); border-radius:3px }}
+.keys .hint {{ margin-left:auto }}
+.keys code, td code {{ font:13px/20px var(--mono); color:var(--ink); background:var(--fill); border:1px solid var(--line);
+                         border-radius:6px; padding:1px 6px }}
+
+/* ---------- sections */
+section {{ margin-top:56px }}
+section > header {{ display:flex; align-items:flex-end; gap:16px; margin-bottom:18px; flex-wrap:wrap }}
+section > header > div:first-child {{ flex:1; min-width:240px }}
+section h2 {{ margin:0; font:600 24px/32px var(--display); letter-spacing:-.6px; color:var(--heading) }}
+.note {{ margin:4px 0 0; font-size:14px; line-height:24px; color:var(--mute) }}
+.tools {{ display:flex; gap:6px }}
+.tools button {{ height:32px; min-width:32px; padding:0 10px; border-radius:8px; border:1px solid var(--card-line); background:#fff;
+                 font:400 14px/20px var(--sans); color:var(--text); cursor:pointer }}
+.tools button:hover {{ border-color:var(--primary); color:var(--primary) }}
+.view {{ overflow:auto; max-height:82vh; cursor:grab; background:#fff }}
 .view.drag {{ cursor:grabbing; user-select:none }}
 .view svg {{ display:block; margin:0 auto }}
-section.full {{ position:fixed; inset:0; z-index:10; margin:0; border-radius:0 }}
-section.full .view {{ max-height:calc(100vh - 50px); height:calc(100vh - 50px) }}
+section.full {{ position:fixed; inset:0; z-index:50; margin:0; padding:16px 20px; background:#fff }}
+section.full .view {{ max-height:none; height:calc(100vh - 100px) }}
 .fk {{ transition:opacity .12s, stroke-width .12s }}
 svg.focus .fk {{ opacity:.08 }} svg.focus .fk.hl {{ opacity:1; stroke-width:3 }}
 svg.focus .tbl {{ opacity:.35 }} svg.focus .tbl.hl {{ opacity:1 }}
 .tbl {{ cursor:pointer }}
-table.grid {{ border-collapse:collapse; width:100%; font-size:13px }}
-table.grid th, table.grid td {{ padding:6px 10px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top }}
-table.grid th {{ background:#f8fafc; position:sticky; top:0 }}
-table.grid tr.bad td {{ background:#fef2f2 }} tr.ok td:last-child {{ color:#15803d; font-weight:700 }} tr.bad td:last-child {{ color:#b91c1c; font-weight:700 }}
-.dot {{ display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:7px }}
-.pad {{ padding:12px 14px }} .legend {{ color:var(--mute); font-size:12.5px; padding:0 14px 12px }}
-code {{ font-family:Consolas, monospace; font-size:12px }}
-@media (max-width:800px) {{ nav {{ position:static; width:auto }} main {{ margin:0; padding:12px }} }}
+
+/* ---------- tables */
+.scroll {{ max-height:80vh; overflow:auto }}
+table.grid {{ border-collapse:collapse; width:100%; font-size:14px; line-height:24px }}
+table.grid th {{ position:sticky; top:0; z-index:1; background:#fff; text-align:left; font-weight:600; color:var(--ink);
+                 padding:10px 14px; border-bottom:1px solid var(--card-line); white-space:nowrap }}
+table.grid td {{ padding:10px 14px; border-bottom:1px solid var(--line); color:var(--text-2); vertical-align:top }}
+table.grid tr:last-child td {{ border-bottom:0 }}
+table.grid tbody tr:hover td {{ background:#fafbfc }}
+.dot {{ display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:8px; vertical-align:1px }}
+.sub {{ color:var(--mute); font-size:13px; line-height:20px }}
+.pill {{ display:inline-block; font:600 12px/20px var(--sans); padding:0 8px; border-radius:999px }}
+.pill.ok {{ color:var(--ok); background:var(--ok-bg) }} .pill.bad {{ color:var(--bad); background:var(--bad-bg) }}
+tr.bad td {{ background:var(--bad-bg) }}
+#triggers td:first-child {{ white-space:nowrap }} #triggers td:nth-child(n+2):not(:nth-child(4)) code {{ background:none; border:0; padding:0 }} #triggers td:nth-child(4) {{ overflow-wrap:anywhere }}
+
+@media (max-width:1023px) {{
+  .sidebar, .bar .mid .chip, .bar .right .btn:not(.primary) {{ display:none }}
+  .layout {{ padding:0 }} .content {{ padding:28px 16px 64px }}
+  .top .bar {{ padding:0 16px; gap:12px }} .brand {{ margin-right:0 }}
+  .sidebar {{ display:none; position:fixed; left:0; top:var(--header); z-index:40; background:#fff; width:min(18rem, 85vw);
+             padding:16px 12px 40px; box-shadow:0 12px 32px rgba(3,7,18,.16) }}
+  html.nav-shown .sidebar {{ display:block }}
+  h1 {{ font-size:26px; line-height:32px }}
+  .stats {{ grid-template-columns:repeat(3,1fr) }} .keys .hint {{ margin-left:0 }}
+}}
+@media (max-width:640px) {{ .search {{ display:none }} .brand span {{ display:none }} .stats {{ grid-template-columns:repeat(2,1fr) }} }}
 </style></head><body>
-<nav><div class="brand">Lab &amp; Equipment DB</div>
-<div class="meta">generated {now}<br>commit {rev}<br>{server}<br>database {db}</div>{nav}</nav>
-<main>
-<div class="cards">
- <div class="card"><b>{neer}+{nrel}</b><span>EER pages + relational diagrams</span></div>
- <div class="card"><b>{ntab}</b><span>tables</span></div>
- <div class="card"><b>{nview}</b><span>views</span></div>
- <div class="card"><b>{nfk}</b><span>foreign keys</span></div>
- <div class="card"><b>{nrows}</b><span>rows (seed data)</span></div>
- <div class="card {failed_cls}"><b>{passed}/{total}</b><span>tests passed</span></div>
+<header class="top">
+ <div class="bar">
+  <button class="panel-btn nav-btn" type="button" title="Hide or show the sidebar" aria-label="Toggle sidebar"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg></button>
+  <a class="brand" href="#top">""" + NAV_ICON["Relational schema (live DB)"].replace("{", "{{").replace("}", "}}") + """<span>Lab &amp; Equipment DB</span></a>
+  <div class="mid">
+   <label class="search"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input id="q" type="search" placeholder="Search..." autocomplete="off" aria-label="Search diagrams"><kbd>Ctrl K</kbd></label>
+   <span class="chip" title="uncommitted changes are marked with +">commit <b>{rev}{dirty}</b></span>
+  </div>
+  <div class="right">
+   <span class="btn">{server}</span>
+   <button class="panel-btn toc-btn" type="button" title="Hide or show On this page" aria-label="Toggle On this page"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/></svg></button>
+   <a class="btn primary {failed_cls}" href="#tests">Tests {passed}/{total} <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></a>
+  </div>
+ </div>
+</header>
+<div class="layout">
+<aside class="sidebar">{nav}</aside>
+<main class="content" id="top">
+<div class="hero">
+<h1>Lab &amp; Equipment DB</h1>
+<p class="lead">EER model, relational schema, triggers and test results of the university research laboratory database.</p>
+<p class="meta">Generated {now} from the live catalog of <b>{db}</b> · {neer} EER pages, {nrel} relational diagrams</p>
 </div>
-<p class="legend" style="padding:0 0 12px">Drag to pan · Ctrl + wheel to zoom · click a table in a relational diagram to highlight its foreign keys ·
-PK = primary key, FK = foreign key, UQ = unique, <code>type?</code> = nullable, dashed box = table of another module.</p>
+<dl class="card stats">
+ <div><dt>Tables</dt><dd>{ntab}</dd></div>
+ <div><dt>Views</dt><dd>{nview}</dd></div>
+ <div><dt>Foreign keys</dt><dd>{nfk}</dd></div>
+ <div><dt>Triggers</dt><dd>{ntrg}</dd></div>
+ <div><dt>Seed rows</dt><dd>{nrows}</dd></div>
+ <div class="{failed_cls}"><dt>Tests passed</dt><dd>{passed}/{total}</dd></div>
+</dl>
+<div class="keys">
+ <span><i class="k pk">PK</i>primary key</span><span><i class="k fk">FK</i>foreign key</span><span><i class="k uq">UQ</i>unique</span>
+ <span><code>type?</code>nullable</span><span><i class="k dash"></i>other module</span>
+ <span class="hint">Drag to pan · Ctrl + wheel to zoom · click a table to trace its keys</span>
+</div>
 {sections}
-<section id="summary"><header><h2>Database objects per schema</h2></header><div class="pad">
-<table class="grid"><tr><th>schema</th><th>tables</th><th>views</th><th>functions</th><th>triggers</th><th>indexes</th><th>types</th><th>rows</th></tr>{obj_rows}</table></div></section>
-<section id="tests"><header><h2>Test results</h2><span class="note">tests/95_tests.sql — expected vs observed outcome (accept or SQLSTATE)</span></header>
-<div class="pad" style="max-height:80vh;overflow:auto"><table class="grid"><tr><th>#</th><th>module</th><th>test</th><th>expected</th><th>observed</th><th>result</th></tr>{test_rows}</table></div></section>
+<section id="summary"><header><div><h2>Database objects per schema</h2><p class="note">counted from the live catalog</p></div></header>
+<div class="card scroll"><table class="grid"><thead><tr><th>schema</th><th>tables</th><th>views</th><th>functions</th><th>triggers</th><th>indexes</th><th>types</th><th>rows</th></tr></thead><tbody>{obj_rows}</tbody></table></div></section>
+<section id="triggers"><header><div><h2>Triggers</h2><p class="note">{ntrg} triggers read from pg_trigger (partition clones and internal FK triggers left out)</p></div></header>
+<div class="card scroll"><table class="grid"><thead><tr><th>schema</th><th>table</th><th>trigger</th><th>fires on</th><th>function</th></tr></thead><tbody>{trg_rows}</tbody></table></div></section>
+<section id="tests"><header><div><h2>Test results</h2><p class="note">tests/95_tests.sql: expected vs observed outcome (accept or SQLSTATE)</p></div></header>
+<div class="card scroll"><table class="grid"><thead><tr><th>#</th><th>module</th><th>test</th><th>expected</th><th>observed</th><th>result</th></tr></thead><tbody>{test_rows}</tbody></table></div></section>
 </main>
+<aside class="toc"><h2><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h10M4 18h13"/></svg>On this page</h2><div id="toc"></div></aside>
+</div>
 <script>
 document.querySelectorAll('section.diag').forEach(sec => {{
   const view = sec.querySelector('.view'), svg = view.querySelector('svg');
@@ -513,10 +738,48 @@ document.querySelectorAll('section.diag').forEach(sec => {{
   }}));
   svg.addEventListener('click', () => {{ if (view.dataset.moved) return; svg.classList.remove('focus'); svg.querySelectorAll('.hl').forEach(n => n.classList.remove('hl')); }});
 }});
-addEventListener('keydown', e => {{ if (e.key === 'Escape') document.querySelectorAll('section.full').forEach(s => s.classList.remove('full')); }});
-const links = [...document.querySelectorAll('nav a')];
-const io = new IntersectionObserver(es => es.forEach(e => {{ if (e.isIntersecting) links.forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + e.target.id)); }}), {{rootMargin:'-40% 0px -55% 0px'}});
+addEventListener('keydown', e => {{
+  if (e.key === 'Escape') document.querySelectorAll('section.full').forEach(s => s.classList.remove('full'));
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {{ e.preventDefault(); q.focus(); q.select(); }}
+}});
+// "On this page": the sections of the group being read
+const side = [...document.querySelectorAll('.sidebar .group a')];
+const toc = document.getElementById('toc');
+side.forEach(a => {{ const c = a.cloneNode(true); toc.appendChild(c); }});
+const tocLinks = [...toc.querySelectorAll('a')];
+const mark = id => {{
+  const cur = side.find(a => a.getAttribute('href') === '#' + id); if (!cur) return;
+  const g = cur.dataset.g;
+  side.forEach(a => a.classList.toggle('on', a === cur));
+  tocLinks.forEach(a => {{ a.classList.toggle('on', a.getAttribute('href') === '#' + id); a.classList.toggle('hide', a.dataset.g !== g); }});
+}};
+const io = new IntersectionObserver(es => es.forEach(e => {{ if (e.isIntersecting) mark(e.target.id); }}), {{rootMargin:'-40% 0px -55% 0px'}});
 document.querySelectorAll('main section').forEach(s => io.observe(s));
+mark(document.querySelector('main section').id);
+// side panels: hide / show, remembered per browser
+const root = document.documentElement, narrow = () => matchMedia('(max-width:1023px)').matches;
+const remember = (k, v) => {{ try {{ localStorage.setItem(k, v ? '1' : ''); }} catch (e) {{}} }};
+const recall = k => {{ try {{ return localStorage.getItem(k) === '1'; }} catch (e) {{ return false; }} }};
+const refit = () => dispatchEvent(new Event('resize'));
+root.classList.toggle('nav-hidden', recall('lab-nav-hidden')); root.classList.toggle('toc-hidden', recall('lab-toc-hidden'));
+document.querySelector('.nav-btn').onclick = () => {{
+  if (narrow()) root.classList.toggle('nav-shown');
+  else {{ remember('lab-nav-hidden', root.classList.toggle('nav-hidden')); refit(); }}
+}};
+document.querySelector('.toc-btn').onclick = () => {{ remember('lab-toc-hidden', root.classList.toggle('toc-hidden')); refit(); }};
+side.forEach(a => a.addEventListener('click', () => root.classList.remove('nav-shown')));
+refit();
+// search filters the sidebar; Enter jumps to the first match
+const q = document.getElementById('q');
+q.addEventListener('input', () => {{
+  const v = q.value.trim().toLowerCase();
+  side.forEach(a => a.classList.toggle('hide', !!v && !a.textContent.toLowerCase().includes(v) && !a.dataset.g.toLowerCase().includes(v)));
+  document.querySelectorAll('.sidebar .group').forEach(g => g.classList.toggle('hide', !g.querySelector('a:not(.hide)')));
+}});
+q.addEventListener('keydown', e => {{
+  if (e.key === 'Enter') {{ const a = side.find(a => !a.classList.contains('hide')); if (a) {{ location.hash = a.getAttribute('href'); q.blur(); }} }}
+  if (e.key === 'Escape') {{ q.value = ''; q.dispatchEvent(new Event('input')); q.blur(); }}
+}});
 </script></body></html>
 """
 

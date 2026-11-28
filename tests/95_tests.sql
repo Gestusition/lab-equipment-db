@@ -1,5 +1,5 @@
 -- =====================================================================
--- 95 TESTS — positive, negative and concurrency tests
+-- 95 TESTS: positive, negative and concurrency tests
 --
 -- Every test runs its SQL inside a subtransaction that is always rolled
 -- back, so tests are independent of each other and leave the seed data

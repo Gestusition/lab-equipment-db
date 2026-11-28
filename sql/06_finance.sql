@@ -1,5 +1,5 @@
 -- =====================================================================
--- 06 FINANCE — equipment ownership, grants, rate cards, usage charges
+-- 06 FINANCE: equipment ownership, grants, rate cards, usage charges
 -- (v1 listed "charging" as future work; it is now in scope.)
 --
 -- EER constructs in this module

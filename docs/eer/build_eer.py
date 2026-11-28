@@ -40,7 +40,7 @@ def role(p, x, y, t):
 
 # ============================================================== OVERVIEW
 def page_overview():
-    p = Page("University Research Laboratory & Equipment Management System — EER v2",
+    p = Page("University Research Laboratory & Equipment Management System - EER v2",
              f"{AUTHOR} · Arel University, Computer Engineering · same scope as v1, split into 6 modules · 31 entity types (v1: 11)",
              height=1100)
     colors = {"ORG": "#e3eeff", "INVENTORY": "#e6f6e6", "TRAINING": "#fff3dc",
@@ -108,7 +108,7 @@ def page_overview():
 
 # ============================================================== ORG
 def page_org():
-    p = Page("Module 1 — ORG: organisation, people and projects",
+    p = Page("Module 1 - ORG: organisation, people and projects",
              f"EER v2 · {AUTHOR} · overlapping specialization, composite / multivalued / derived attributes, recursive and 1:1 relationships")
     p.entity("DEPT", 230, 270, "DEPARTMENT")
     p.entity("LAB", 230, 650, "LABORATORY")
@@ -193,7 +193,7 @@ def page_org():
 
 # ============================================================== INVENTORY
 def page_inventory():
-    p = Page("Module 2 — INVENTORY: categories, equipment, components, transfers, consumables",
+    p = Page("Module 2 - INVENTORY: categories, equipment, components, transfers, consumables",
              f"EER v2 · {AUTHOR} · two specializations of one superclass (disjoint-total and overlapping-partial), weak entity, recursive relationships",
              height=1060)
     p.entity("CAT", 230, 250, "EQUIPMENT_CATEGORY")
@@ -300,7 +300,7 @@ def page_inventory():
 
 # ============================================================== TRAINING
 def page_training():
-    p = Page("Module 3 — TRAINING: courses, sessions and authorization",
+    p = Page("Module 3 - TRAINING: courses, sessions and authorization",
              f"EER v2 · {AUTHOR} · ternary relationship with two roles of one entity, relationship with a subclass, M:N with attributes")
     p.entity("COURSE", 300, 250, "TRAINING_COURSE")
     p.entity("SESS", 760, 250, "TRAINING_SESSION")
@@ -369,7 +369,7 @@ def page_training():
 
 # ============================================================== BOOKING
 def page_booking():
-    p = Page("Module 4 — BOOKING: reservations, waitlist and usage",
+    p = Page("Module 4 - BOOKING: reservations, waitlist and usage",
              f"EER v2 · {AUTHOR} · reservation as the reified ternary BOOKS(person, equipment, project), composite attribute, 1:1 relationship")
     p.entity("PERSON", 260, 260, "PERSON", ref="ORG")
     p.entity("EQ", 260, 560, "EQUIPMENT", ref="INVENTORY")
@@ -440,7 +440,7 @@ def page_booking():
 
 # ============================================================== SERVICE
 def page_service():
-    p = Page("Module 5 — SERVICE: incidents, maintenance and calibration",
+    p = Page("Module 5 - SERVICE: incidents, maintenance and calibration",
              f"EER v2 · {AUTHOR} · disjoint-total attribute-defined specialization, 1:1 RESOLVES, relationship to a subclass")
     p.entity("EQ", 190, 470, "EQUIPMENT", ref="INVENTORY")
     p.entity("MAINT", 620, 230, "MAINTENANCE", fill="#e8f0fb")
@@ -525,7 +525,7 @@ def page_service():
 
 # ============================================================== FINANCE
 def page_finance():
-    p = Page("Module 6 — FINANCE: ownership, grants, rates and charges",
+    p = Page("Module 6 - FINANCE: ownership, grants, rates and charges",
              f"EER v2 · {AUTHOR} · category (union type) over three different superclasses, derived attributes")
     p.entity("DEPT", 200, 200, "DEPARTMENT", ref="ORG")
     p.entity("LAB", 470, 200, "LABORATORY", ref="ORG")

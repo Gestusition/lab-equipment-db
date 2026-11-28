@@ -1,5 +1,5 @@
 -- =====================================================================
--- 01 ORG — organisation, people and research projects
+-- 01 ORG: organisation, people and research projects
 --
 -- EER constructs in this module
 --   * PERSON with an OVERLAPPING, PARTIAL specialization into

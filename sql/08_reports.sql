@@ -1,5 +1,5 @@
 -- =====================================================================
--- 08 REPORTS — views over all modules
+-- 08 REPORTS: views over all modules
 --
 -- Query techniques shown: multi-way joins, recursive CTEs (category
 -- path, instrument hierarchy, advising chains), window functions (RANK,

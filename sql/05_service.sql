@@ -1,5 +1,5 @@
 -- =====================================================================
--- 05 SERVICE — incidents, maintenance (preventive / corrective), calibration
+-- 05 SERVICE: incidents, maintenance (preventive / corrective), calibration
 --
 -- EER constructs in this module
 --   * MAINTENANCE with a TOTAL, DISJOINT, attribute-defined
