@@ -49,9 +49,19 @@ jobs:
       - name: Install PostgreSQL 18 (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
+        # choco exits 0 even when its package feed is down, and the runner image ships an older
+        # PostgreSQL that ./run would then pick up; retry, and fail here if 18 is still missing.
         run: |
-          choco install postgresql18 -y --no-progress --params '/Password:postgres'
+          $psql = 'C:\Program Files\PostgreSQL\18\bin\psql.exe'
+          foreach ($attempt in 1..3) {
+            choco install postgresql18 -y --no-progress --params '/Password:postgres'
+            if (Test-Path $psql) { break }
+            Write-Host "PostgreSQL 18 not installed after attempt $attempt, retrying in 30 s"
+            Start-Sleep -Seconds 30
+          }
           Get-ChildItem 'C:\Program Files\PostgreSQL'
+          if (-not (Test-Path $psql)) { Write-Error 'PostgreSQL 18 could not be installed'; exit 1 }
+          & $psql --version
 
       # ---------------------------------------------------------------- the real thing
       - name: Run ./run (Linux / macOS)
