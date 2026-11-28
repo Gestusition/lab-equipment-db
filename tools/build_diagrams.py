@@ -38,7 +38,7 @@ EDGE_COLORS = ["#2563eb", "#dc2626", "#059669", "#d97706", "#7c3aed", "#db2777",
                "#9333ea", "#ea580c", "#0d9488", "#4f46e5"]
 
 MONO = "Consolas, 'Cascadia Mono', Menlo, monospace"
-SANS = "Inter, 'Segoe UI', Helvetica, Arial, sans-serif"
+SANS = MONO
 CH = 7.1          # width of one monospace character at 12px
 ROW, HEAD, PAD = 19, 30, 10
 COL_GAP, BOX_GAP = 150, 34
@@ -500,17 +500,14 @@ NAV_TAB = {"EER v2 (conceptual)": "EER v2", "Relational schema (live DB)": "Rela
 PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lab DB - all diagrams</title>
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@500;600&display=swap" rel="stylesheet">
 <style>
 :root {{
   --primary:#3970ff; --primary-10:rgba(57,112,255,.1);
   --ink:#181a1e; --heading:#101828; --text:#404146; --text-2:#515357; --mute:#717377; --faint:#a0a1a6;
   --line:#eff1f5; --card-line:rgba(3,7,18,.1); --fill:rgba(3,7,18,.03); --fill-hover:rgba(3,7,18,.06);
   --ok:#15803d; --ok-bg:#f0fdf4; --bad:#b91c1c; --bad-bg:#fef2f2;
-  --sans:Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  --display:Sora, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  --mono:"JetBrains Mono", Consolas, "Cascadia Mono", Menlo, monospace;
+  --mono:Consolas, "Cascadia Mono", Menlo, "DejaVu Sans Mono", monospace;
+  --sans:var(--mono); --display:var(--mono);
   --header:96px; --sidebar:18rem;
 }}
 * {{ box-sizing:border-box }}
