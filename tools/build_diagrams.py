@@ -584,19 +584,24 @@ a {{ color:inherit; text-decoration:none }}
 }}
 
 /* ---------- page head */
-.eyebrow {{ margin:0 0 10px; font:600 14px/20px var(--sans); color:var(--primary) }}
-h1 {{ margin:0; font:600 36px/40px var(--display); letter-spacing:-.9px; color:var(--ink) }}
-.lead {{ margin:12px 0 0; max-width:46rem; font-size:18px; line-height:28px; color:var(--text) }}
-.meta {{ margin:16px 0 0; display:flex; flex-wrap:wrap; gap:6px 20px; font-size:14px; color:var(--mute) }}
-.meta b {{ font-weight:500; color:var(--text) }}
-.stats {{ margin:32px 0 8px; display:grid; grid-template-columns:repeat(3,1fr); gap:16px }}
+.hero {{ max-width:46rem }}
+h1 {{ margin:0; font:600 30px/36px var(--display); letter-spacing:-.75px; color:var(--ink) }}
+.lead {{ margin:8px 0 0; font-size:16px; line-height:26px; color:var(--text) }}
+.meta {{ margin:6px 0 0; font-size:13px; line-height:20px; color:var(--mute) }}
 .card {{ background:#fff; border:1px solid var(--card-line); border-radius:8px; overflow:hidden }}
-.stat {{ padding:20px 24px; display:flex; flex-direction:column; gap:2px }}
-.stat b {{ font:600 24px/32px var(--display); letter-spacing:-.6px; color:var(--ink) }}
-.stat span {{ font-size:14px; line-height:20px; color:var(--mute) }}
-.stat.ok b {{ color:var(--ok) }} .stat.bad b {{ color:var(--bad) }}
-.legend {{ margin:24px 0 0; font-size:14px; line-height:24px; color:var(--text-2) }}
-.legend code, td code {{ font:13px/20px var(--mono); color:var(--ink); background:var(--fill); border:1px solid var(--line);
+.stats {{ margin:28px 0 0; display:grid; grid-template-columns:repeat(6,1fr); gap:1px; background:var(--line) }}
+.stats > div {{ background:#fff; padding:14px 18px }}
+.stats dt {{ font-size:13px; line-height:20px; color:var(--mute) }}
+.stats dd {{ margin:2px 0 0; font:600 20px/28px var(--display); letter-spacing:-.4px; color:var(--ink);
+             font-variant-numeric:tabular-nums }}
+.stats .ok dd {{ color:var(--ok) }} .stats .bad dd {{ color:var(--bad) }}
+.keys {{ margin:14px 0 0; display:flex; flex-wrap:wrap; align-items:center; gap:6px 18px; font-size:13px; line-height:20px; color:var(--mute) }}
+.keys > span {{ display:inline-flex; align-items:center; gap:6px }}
+.k {{ font:700 10.5px/16px var(--sans); font-style:normal; padding:0 5px; border-radius:4px }}
+.k.pk {{ color:#b45309; background:#fef3e2 }} .k.fk {{ color:#2563eb; background:#eaf1ff }} .k.uq {{ color:#7c3aed; background:#f3edff }}
+.k.dash {{ width:18px; height:12px; padding:0; border:1.5px dashed var(--faint); border-radius:3px }}
+.keys .hint {{ margin-left:auto }}
+.keys code, td code {{ font:13px/20px var(--mono); color:var(--ink); background:var(--fill); border:1px solid var(--line);
                          border-radius:6px; padding:1px 6px }}
 
 /* ---------- sections */
@@ -638,7 +643,8 @@ tr.bad td {{ background:var(--bad-bg) }}
   .sidebar, .bar .mid .chip, .bar .right .btn:not(.primary) {{ display:none }}
   .layout {{ padding:0 }} .content {{ padding:28px 16px 64px }}
   .top .bar, .tabs {{ padding:0 16px }}
-  h1 {{ font-size:30px; line-height:36px }}
+  h1 {{ font-size:26px; line-height:32px }}
+  .stats {{ grid-template-columns:repeat(3,1fr) }} .keys .hint {{ margin-left:0 }}
 }}
 @media (max-width:640px) {{ .search {{ display:none }} .brand span {{ display:none }} .stats {{ grid-template-columns:repeat(2,1fr) }} }}
 </style></head><body>
@@ -660,21 +666,24 @@ tr.bad td {{ background:var(--bad-bg) }}
 <div class="layout">
 <aside class="sidebar">{nav}</aside>
 <main class="content" id="top">
-<p class="eyebrow">Database diagrams</p>
-<h1>University Research Laboratory &amp; Equipment DB</h1>
-<p class="lead">Every diagram of the project on one page: the conceptual EER v2 model, one relational diagram per
-PostgreSQL schema read from the live catalog, every trigger and the recorded test results.</p>
-<div class="meta"><span>Generated <b>{now}</b></span><span>Database <b>{db}</b></span><span>{neer} EER pages + {nrel} relational diagrams</span></div>
-<div class="stats">
- <div class="card stat"><b>{ntab}</b><span>tables</span></div>
- <div class="card stat"><b>{nview}</b><span>views</span></div>
- <div class="card stat"><b>{nfk}</b><span>foreign keys</span></div>
- <div class="card stat"><b>{ntrg}</b><span>triggers</span></div>
- <div class="card stat"><b>{nrows}</b><span>seed rows</span></div>
- <div class="card stat {failed_cls}"><b>{passed}/{total}</b><span>tests passed</span></div>
+<div class="hero">
+<h1>Lab &amp; Equipment DB</h1>
+<p class="lead">EER model, relational schema, triggers and test results of the university research laboratory database.</p>
+<p class="meta">Generated {now} from the live catalog of <b>{db}</b> · {neer} EER pages, {nrel} relational diagrams</p>
 </div>
-<p class="legend">Drag to pan, <code>Ctrl</code> + wheel to zoom, click a table in a relational diagram to highlight its foreign keys.
-PK = primary key, FK = foreign key, UQ = unique, <code>type?</code> = nullable, dashed box = table of another module.</p>
+<dl class="card stats">
+ <div><dt>Tables</dt><dd>{ntab}</dd></div>
+ <div><dt>Views</dt><dd>{nview}</dd></div>
+ <div><dt>Foreign keys</dt><dd>{nfk}</dd></div>
+ <div><dt>Triggers</dt><dd>{ntrg}</dd></div>
+ <div><dt>Seed rows</dt><dd>{nrows}</dd></div>
+ <div class="{failed_cls}"><dt>Tests passed</dt><dd>{passed}/{total}</dd></div>
+</dl>
+<div class="keys">
+ <span><i class="k pk">PK</i>primary key</span><span><i class="k fk">FK</i>foreign key</span><span><i class="k uq">UQ</i>unique</span>
+ <span><code>type?</code>nullable</span><span><i class="k dash"></i>other module</span>
+ <span class="hint">Drag to pan · Ctrl + wheel to zoom · click a table to trace its keys</span>
+</div>
 {sections}
 <section id="summary"><header><div><h2>Database objects per schema</h2><p class="note">counted from the live catalog</p></div></header>
 <div class="card scroll"><table class="grid"><thead><tr><th>schema</th><th>tables</th><th>views</th><th>functions</th><th>triggers</th><th>indexes</th><th>types</th><th>rows</th></tr></thead><tbody>{obj_rows}</tbody></table></div></section>
