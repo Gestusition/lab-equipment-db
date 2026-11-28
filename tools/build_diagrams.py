@@ -13,6 +13,7 @@ Everything is regenerated on every run, so the page always matches the code.
     python tools/build_diagrams.py --psql <psql.exe> --port 5433 --db labdb --out output
 """
 import argparse
+import base64
 import datetime as dt
 import html
 import json
@@ -38,7 +39,7 @@ EDGE_COLORS = ["#2563eb", "#dc2626", "#059669", "#d97706", "#7c3aed", "#db2777",
                "#9333ea", "#ea580c", "#0d9488", "#4f46e5"]
 
 MONO = "Consolas, 'Cascadia Mono', Menlo, monospace"
-SANS = MONO
+SANS = "Inter, 'Segoe UI', Helvetica, Arial, sans-serif"
 CH = 7.1          # width of one monospace character at 12px
 ROW, HEAD, PAD = 19, 30, 10
 COL_GAP, BOX_GAP = 150, 34
@@ -393,6 +394,19 @@ def relational_svg(schema, cat):
 
 
 # ===================================================================== page
+FONT_FILE = os.path.join(ROOT, "tools", "fonts", "InterVariable.woff2")   # Inter 4.1, SIL OFL (tools/fonts/Inter-LICENSE.txt)
+
+
+def font_face():
+    """Inter embedded as base64, so the page needs no font download and works offline."""
+    if not os.path.exists(FONT_FILE):
+        return ""
+    with open(FONT_FILE, "rb") as f:
+        data = base64.b64encode(f.read()).decode("ascii")
+    return ("@font-face { font-family:Inter; font-style:normal; font-weight:100 900; font-display:swap;"
+            f" src:url(data:font/woff2;base64,{data}) format('woff2'); }}")
+
+
 def build_page(cat, tests, eer_pages, out_dir, git_rev):
     schemas = sorted({t["schema"] for t in cat["tables"]},
                      key=lambda s: (SCHEMA_ORDER.index(s) if s in SCHEMA_ORDER else 99, s))
@@ -471,6 +485,7 @@ def build_page(cat, tests, eer_pages, out_dir, git_rev):
 
     now = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     page = PAGE.format(
+        font_face=font_face(),
         nav="".join(nav_html), tabs="".join(tabs_html), sections="".join(sections), now=now, rev=esc(git_rev.split()[0]), dirty=" +" if " " in git_rev else "",
         server=esc(" ".join(cat["server"].split()[:2])), db=esc(cat["database"]),
         ntab=ntab, nview=nview, nfk=len(cat["fks"]), nrows=f"{nrows:,}", passed=passed, total=len(tests),
@@ -501,13 +516,15 @@ PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lab DB - all diagrams</title>
 <style>
+{font_face}
 :root {{
   --primary:#3970ff; --primary-10:rgba(57,112,255,.1);
   --ink:#181a1e; --heading:#101828; --text:#404146; --text-2:#515357; --mute:#717377; --faint:#a0a1a6;
   --line:#eff1f5; --card-line:rgba(3,7,18,.1); --fill:rgba(3,7,18,.03); --fill-hover:rgba(3,7,18,.06);
   --ok:#15803d; --ok-bg:#f0fdf4; --bad:#b91c1c; --bad-bg:#fef2f2;
+  --sans:Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
+  --display:var(--sans);
   --mono:Consolas, "Cascadia Mono", Menlo, "DejaVu Sans Mono", monospace;
-  --sans:var(--mono); --display:var(--mono);
   --header:96px; --sidebar:18rem;
 }}
 * {{ box-sizing:border-box }}
