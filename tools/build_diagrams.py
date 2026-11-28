@@ -4,7 +4,8 @@
     (this also refreshes docs/EER_v2.html; no PDF is produced)
   * Relational schema diagrams, one per PostgreSQL schema, read from the
     LIVE database catalog: tables, columns, PK / FK / UNIQUE, foreign-key
-    lines, row counts; report views with the tables they read
+    lines, row counts, trigger counts; report views with the tables they read
+  * Every trigger (table, timing and events, condition, function)
   * The test results stored in test.result
 
 Everything is regenerated on every run, so the page always matches the code.
@@ -16,6 +17,7 @@ import datetime as dt
 import html
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -80,6 +82,13 @@ SELECT json_build_object(
    JOIN pg_class tc ON tc.oid = k.confrelid JOIN pg_namespace tn ON tn.oid = tc.relnamespace
    WHERE k.contype = 'f' AND k.conparentid = 0 AND NOT sc.relispartition
      AND sn.nspname IN (SELECT nspname FROM s)),
+ 'triggers', (SELECT coalesce(json_agg(json_build_object(
+     'schema', n.nspname, 'table', c.relname, 'name', t.tgname, 'def', pg_get_triggerdef(t.oid),
+     'function', t.tgfoid::regproc::text, 'enabled', t.tgenabled <> 'D')
+     ORDER BY n.nspname, c.relname, t.tgname), '[]'::json)
+   FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+   WHERE NOT t.tgisinternal AND t.tgparentid = 0 AND NOT c.relispartition
+     AND n.nspname IN (SELECT nspname FROM s)),
  'objects', (SELECT json_object_agg(nspname, json_build_object(
      'functions', (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = s.oid AND p.prokind IN ('f','p')
                    AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid=p.oid AND d.deptype='e')),
@@ -115,6 +124,27 @@ def psql_json(args, sql):
 
 def esc(s):
     return html.escape(str(s), quote=True)
+
+
+TRIGGER_RE = re.compile(r"CREATE (?:CONSTRAINT )?TRIGGER \S+ (.*?) ON \S+ (.*?)\s*EXECUTE (?:FUNCTION|PROCEDURE) ", re.S)
+
+
+def trigger_parts(tr):
+    """Splits pg_get_triggerdef() into (events, level, deferred, when-condition)."""
+    m = TRIGGER_RE.match(tr["def"])
+    if not m:
+        return tr["def"], "", False, ""
+    events, rest = m.group(1), m.group(2)
+    level = "row" if "FOR EACH ROW" in rest else "statement"
+    w = re.search(r"WHEN \((.*)\)\s*$", rest, re.S)
+    return events, level, "INITIALLY DEFERRED" in rest, (w.group(1) if w else "")
+
+
+def triggers_by_table(cat):
+    out = {}
+    for tr in cat.get("triggers") or []:
+        out.setdefault((tr["schema"], tr["table"]), []).append(tr)
+    return out
 
 
 # ===================================================================== relational diagrams
@@ -200,11 +230,22 @@ def relational_svg(schema, cat):
     views = [t for t in tables if t["kind"] in ("v", "m")]
     fks = [f for f in cat["fks"] if f["src_schema"] == schema]
     local = {t["name"] for t in base}
+    trg = triggers_by_table(cat)
+    ntrg = sum(len(v) for (s, _), v in trg.items() if s == schema)
+
+    def trg_note(name):
+        n = len(trg.get((schema, name), []))
+        return f" · {n} trigger{'s' if n != 1 else ''}" if n else ""
+
+    def trg_tip(name):
+        ts = trg.get((schema, name), [])
+        return "triggers: " + ", ".join(f'{t["name"]} ({trigger_parts(t)[0]})' for t in ts) if ts else ""
 
     boxes = {}
     for t in base:
-        sub = ("partitioned · " if t["partitioned"] else "") + f'{t["rows"]:,} rows'
+        sub = ("partitioned · " if t["partitioned"] else "") + f'{t["rows"]:,} rows' + trg_note(t["name"])
         boxes[t["name"]] = Box(f"{schema}.{t['name']}", t["name"], t["columns"], "table", color, sub)
+        boxes[t["name"]].tips = [trg_tip(t["name"])]
     stubs = {}
     for f in fks:
         if f["tgt_schema"] != schema:
@@ -299,9 +340,9 @@ def relational_svg(schema, cat):
         for t in views:
             uses = ", ".join(sorted(t["uses"] or []))
             kind = "materialized view" if t["kind"] == "m" else "view"
-            sub = kind + (f' · {t["rows"]:,} rows' if t["rows"] is not None else "")
+            sub = kind + (f' · {t["rows"]:,} rows' if t["rows"] is not None else "") + trg_note(t["name"])
             bx = Box(f"{schema}.{t['name']}", t["name"], t["columns"], "view", color, sub)
-            bx.uses = uses
+            bx.tips = [f"reads: {uses}" if uses else "", trg_tip(t["name"])]
             if vx + bx.w > maxw and vx > 40:
                 vx, vy, rowh = 40, vy + rowh + BOX_GAP, 0
             bx.x, bx.y = vx, vy
@@ -321,7 +362,8 @@ def relational_svg(schema, cat):
              f'<text x="40" y="40" font-family="{SANS}" font-size="22" font-weight="700" fill="#0f172a">'
              f'Schema <tspan fill="{color}">{esc(schema)}</tspan> - relational model</text>',
              f'<text x="40" y="64" font-family="{SANS}" font-size="12.5" fill="#475569">{esc(SCHEMA_TITLE.get(schema, ""))}'
-             f' · {len(base)} tables, {len(views)} views, {len(fks)} foreign keys · read from the live catalog</text>']
+             f' · {len(base)} tables, {len(views)} views, {len(fks)} foreign keys, {ntrg} trigger{"s" if ntrg != 1 else ""}'
+             f' · read from the live catalog</text>']
     # edges first (under boxes)
     for i, f in enumerate(fks):
         a = boxes[f["src"]]
@@ -337,8 +379,9 @@ def relational_svg(schema, cat):
                      f'cy="{sy}" r="2.8" fill="{ec}"/>')
     for b in all_boxes:
         s = b.svg()
-        if getattr(b, "uses", ""):
-            s = s.replace("</g>", f'<title>reads: {esc(b.uses)}</title></g>', 1)
+        tip = "\n".join(x for x in getattr(b, "tips", []) if x)
+        if tip:
+            s = s.replace("</g>", f'<title>{esc(tip)}</title></g>', 1)
         parts.append(s)
     parts.append("</svg>")
     return "".join(parts)
@@ -389,7 +432,22 @@ def build_page(cat, tests, eer_pages, out_dir, git_rev):
         f'<tr class="{"ok" if t["passed"] else "bad"}"><td>{t["test_no"]}</td><td>{esc(t["module"])}</td>'
         f'<td>{esc(t["name"])}</td><td><code>{esc(t["expected"])}</code></td><td><code>{esc(t["observed"])}</code></td>'
         f'<td>{"PASS" if t["passed"] else "FAIL"}</td></tr>' for t in tests)
+    triggers = sorted(cat.get("triggers") or [],
+                      key=lambda t: (SCHEMA_ORDER.index(t["schema"]) if t["schema"] in SCHEMA_ORDER else 99,
+                                     t["schema"], t["table"], t["name"]))
+    trg_rows = []
+    for t in triggers:
+        events, level, deferred, when = trigger_parts(t)
+        flags = level + (" · deferred constraint" if deferred else "") + ("" if t["enabled"] else " · disabled")
+        trg_rows.append(
+            f'<tr><td><span class="dot" style="background:{SCHEMA_COLOR.get(t["schema"], "#475569")}"></span>'
+            f'{esc(t["schema"])}</td><td><code>{esc(t["table"])}</code></td><td><code>{esc(t["name"])}</code></td>'
+            f'<td>{esc(events)}<div class="sub">{esc(flags)}</div>'
+            + (f'<div class="sub">when <code>{esc(when)}</code></div>' if when else "")
+            + f'</td><td><code>{esc(t["function"])}()</code></td></tr>')
+    trg_rows = "".join(trg_rows)
     nav.append(("Results", "summary", "Summary & objects"))
+    nav.append(("Results", "triggers", f"Triggers ({len(triggers)})"))
     nav.append(("Results", "tests", f"Tests ({passed}/{len(tests)})"))
 
     groups, nav_html = [], []
@@ -405,6 +463,7 @@ def build_page(cat, tests, eer_pages, out_dir, git_rev):
         server=esc(cat["server"].split(",")[0]), db=esc(cat["database"]),
         ntab=ntab, nview=nview, nfk=len(cat["fks"]), nrows=f"{nrows:,}", passed=passed, total=len(tests),
         failed_cls="bad" if failed else "ok", obj_rows=obj_rows, test_rows=test_rows,
+        trg_rows=trg_rows, ntrg=len(triggers),
         neer=len(eer_pages), nrel=len(schemas))
     path = os.path.join(out_dir, "diagrams.html")
     with open(path, "w", encoding="utf-8") as f:
@@ -451,6 +510,8 @@ table.grid tr.bad td {{ background:#fef2f2 }} tr.ok td:last-child {{ color:#1580
 .dot {{ display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:7px }}
 .pad {{ padding:12px 14px }} .legend {{ color:var(--mute); font-size:12.5px; padding:0 14px 12px }}
 code {{ font-family:Consolas, monospace; font-size:12px }}
+.sub {{ color:var(--mute); font-size:11.5px }}
+#triggers td {{ white-space:nowrap }} #triggers td:nth-child(4) {{ white-space:normal; overflow-wrap:anywhere }}
 @media (max-width:800px) {{ nav {{ position:static; width:auto }} main {{ margin:0; padding:12px }} }}
 </style></head><body>
 <nav><div class="brand">Lab &amp; Equipment DB</div>
@@ -469,6 +530,8 @@ PK = primary key, FK = foreign key, UQ = unique, <code>type?</code> = nullable, 
 {sections}
 <section id="summary"><header><h2>Database objects per schema</h2></header><div class="pad">
 <table class="grid"><tr><th>schema</th><th>tables</th><th>views</th><th>functions</th><th>triggers</th><th>indexes</th><th>types</th><th>rows</th></tr>{obj_rows}</table></div></section>
+<section id="triggers"><header><h2>Triggers</h2><span class="note">{ntrg} triggers read from pg_trigger (partition clones and internal FK triggers left out)</span></header>
+<div class="pad" style="max-height:80vh;overflow:auto"><table class="grid"><tr><th>schema</th><th>table</th><th>trigger</th><th>fires on</th><th>function</th></tr>{trg_rows}</table></div></section>
 <section id="tests"><header><h2>Test results</h2><span class="note">tests/95_tests.sql - expected vs observed outcome (accept or SQLSTATE)</span></header>
 <div class="pad" style="max-height:80vh;overflow:auto"><table class="grid"><tr><th>#</th><th>module</th><th>test</th><th>expected</th><th>observed</th><th>result</th></tr>{test_rows}</table></div></section>
 </main>
