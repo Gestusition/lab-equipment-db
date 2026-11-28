@@ -523,7 +523,7 @@ PAGE = """<!doctype html>
   --sans:Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
   --display:var(--sans);
   --mono:Consolas, "Cascadia Mono", Menlo, "DejaVu Sans Mono", monospace;
-  --header:56px; --sidebar:18rem;
+  --header:68px; --sidebar:18rem;
 }}
 * {{ box-sizing:border-box }}
 html {{ scroll-padding-top:calc(var(--header) + 24px) }}
@@ -534,10 +534,10 @@ a {{ color:inherit; text-decoration:none }}
 /* ---------- header */
 .top {{ position:sticky; top:0; z-index:30; background:rgba(255,255,255,.92); backdrop-filter:blur(8px);
         border-bottom:1px solid var(--line); }}
-.top .bar {{ height:56px; display:flex; align-items:center; gap:12px; padding:0 20px 0 24px; }}
-.brand {{ display:flex; align-items:center; gap:8px; font:600 17px/24px var(--display); color:var(--ink); letter-spacing:-.3px; white-space:nowrap }}
+.top .bar {{ height:var(--header); display:flex; align-items:center; gap:16px; padding:0 32px 0 28px; }}
+.brand {{ display:flex; align-items:center; gap:10px; margin-right:16px; font:600 17px/24px var(--display); color:var(--ink); letter-spacing:-.3px; white-space:nowrap }}
 .brand .ic {{ width:22px; height:22px; color:var(--primary) }}
-.bar .mid {{ flex:1; display:flex; justify-content:center; gap:8px }}
+.bar .mid {{ flex:1; display:flex; justify-content:center; gap:12px }}
 .search {{ position:relative; width:262px; height:36px; display:flex; align-items:center; gap:8px; padding:0 12px 0 14px;
            background:var(--fill); border-radius:8px; color:var(--mute); font-size:14px; }}
 .search:focus-within {{ box-shadow:0 0 0 2px var(--primary-10); }}
@@ -547,7 +547,7 @@ a {{ color:inherit; text-decoration:none }}
 .chip {{ height:36px; display:flex; align-items:center; gap:6px; padding:0 12px; border-radius:8px; background:#fff;
          border:1px solid var(--card-line); font-size:14px; color:var(--mute); white-space:nowrap }}
 .chip b {{ color:var(--text); font-weight:500 }}
-.bar .right {{ display:flex; align-items:center; gap:8px }}
+.bar .right {{ display:flex; align-items:center; gap:12px }}
 .btn {{ display:flex; align-items:center; gap:8px; white-space:nowrap; font:500 14px/20px var(--sans); padding:8px 14px;
         border-radius:8px; color:#27282d; background:var(--fill) }}
 .btn:hover {{ background:rgba(3,7,18,.1) }}
@@ -641,7 +641,7 @@ tr.bad td {{ background:var(--bad-bg) }}
 @media (max-width:1023px) {{
   .sidebar, .bar .mid .chip, .bar .right .btn:not(.primary) {{ display:none }}
   .layout {{ padding:0 }} .content {{ padding:28px 16px 64px }}
-  .top .bar {{ padding:0 16px }}
+  .top .bar {{ padding:0 16px; gap:12px }} .brand {{ margin-right:0 }}
   .sidebar {{ display:none; position:fixed; left:0; top:var(--header); z-index:40; background:#fff; width:min(18rem, 85vw);
              padding:16px 12px 40px; box-shadow:0 12px 32px rgba(3,7,18,.16) }}
   html.nav-shown .sidebar {{ display:block }}
