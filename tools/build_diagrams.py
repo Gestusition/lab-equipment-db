@@ -472,21 +472,20 @@ def build_page(cat, tests, eer_pages, out_dir, git_rev):
     nav.append(("Results", "triggers", f"Triggers ({len(triggers)})"))
     nav.append(("Results", "tests", f"Tests ({passed}/{len(tests)})"))
 
-    groups, nav_html, tabs_html = [], [], []
+    groups, nav_html = [], []
     for g, sid, title in nav:
         if g not in groups:
             if groups:
                 nav_html.append("</div>")
             groups.append(g)
             nav_html.append(f'<div class="group"><h3>{NAV_ICON.get(g, "")}<span>{esc(g)}</span></h3>')
-            tabs_html.append(f'<a href="#{sid}" data-g="{esc(g)}">{NAV_ICON.get(g, "")}<span>{esc(NAV_TAB.get(g, g))}</span></a>')
         nav_html.append(f'<a href="#{sid}" data-g="{esc(g)}">{esc(title)}</a>')
     nav_html.append("</div>")
 
     now = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     page = PAGE.format(
         font_face=font_face(),
-        nav="".join(nav_html), tabs="".join(tabs_html), sections="".join(sections), now=now, rev=esc(git_rev.split()[0]), dirty=" +" if " " in git_rev else "",
+        nav="".join(nav_html), sections="".join(sections), now=now, rev=esc(git_rev.split()[0]), dirty=" +" if " " in git_rev else "",
         server=esc(" ".join(cat["server"].split()[:2])), db=esc(cat["database"]),
         ntab=ntab, nview=nview, nfk=len(cat["fks"]), nrows=f"{nrows:,}", passed=passed, total=len(tests),
         failed_cls="bad" if failed else "ok", obj_rows=obj_rows, test_rows=test_rows,
@@ -510,7 +509,6 @@ NAV_ICON = {
                                          '<path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>'),
     "Results": _icon('<path d="M21 12a9 9 0 1 1-5.3-8.2"/><path d="m9 11 3 3L22 4"/>'),
 }
-NAV_TAB = {"EER v2 (conceptual)": "EER v2", "Relational schema (live DB)": "Relational schema", "Results": "Results"}
 
 PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -525,7 +523,7 @@ PAGE = """<!doctype html>
   --sans:Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
   --display:var(--sans);
   --mono:Consolas, "Cascadia Mono", Menlo, "DejaVu Sans Mono", monospace;
-  --header:96px; --sidebar:18rem;
+  --header:56px; --sidebar:18rem;
 }}
 * {{ box-sizing:border-box }}
 html {{ scroll-padding-top:calc(var(--header) + 24px) }}
@@ -536,7 +534,7 @@ a {{ color:inherit; text-decoration:none }}
 /* ---------- header */
 .top {{ position:sticky; top:0; z-index:30; background:rgba(255,255,255,.92); backdrop-filter:blur(8px);
         border-bottom:1px solid var(--line); }}
-.top .bar {{ height:56px; display:flex; align-items:center; gap:16px; padding:0 36px; }}
+.top .bar {{ height:56px; display:flex; align-items:center; gap:12px; padding:0 20px 0 24px; }}
 .brand {{ display:flex; align-items:center; gap:8px; font:600 17px/24px var(--display); color:var(--ink); letter-spacing:-.3px; white-space:nowrap }}
 .brand .ic {{ width:22px; height:22px; color:var(--primary) }}
 .bar .mid {{ flex:1; display:flex; justify-content:center; gap:8px }}
@@ -555,11 +553,11 @@ a {{ color:inherit; text-decoration:none }}
 .btn:hover {{ background:rgba(3,7,18,.1) }}
 .btn.primary {{ background:var(--primary); color:#fff }} .btn.primary:hover {{ background:#2f62e8 }}
 .btn.primary.bad {{ background:var(--bad) }}
-.tabs {{ height:40px; display:flex; align-items:stretch; gap:24px; padding:0 36px; overflow-x:auto; scrollbar-width:none }}
-.tabs a {{ position:relative; display:flex; align-items:center; gap:8px; font:400 14px/20px var(--sans); color:#27282d; white-space:nowrap }}
-.tabs a:hover {{ color:var(--primary) }}
-.tabs a.on {{ font-weight:500; text-shadow:-.2px 0 0 currentColor, .2px 0 0 currentColor }}
-.tabs a.on::after {{ content:""; position:absolute; left:0; right:0; bottom:-1px; height:1px; background:var(--primary) }}
+.panel-btn {{ width:32px; height:32px; flex:none; display:grid; place-items:center; border:0; border-radius:8px; background:none;
+              color:var(--mute); cursor:pointer }}
+.panel-btn:hover {{ background:var(--fill); color:var(--ink) }} .panel-btn .ic {{ width:18px; height:18px }}
+.panel-btn.toc-btn {{ display:none }}
+html.nav-hidden .sidebar {{ display:none }} html.toc-hidden .toc {{ display:none !important }}
 
 /* ---------- layout */
 .layout {{ display:flex; padding:0 20px }}
@@ -576,6 +574,7 @@ a {{ color:inherit; text-decoration:none }}
 .content {{ flex:1; min-width:0; padding:40px 40px 96px 88px }}
 .toc {{ display:none }}
 @media (min-width:1440px) {{
+  .panel-btn.toc-btn {{ display:grid }}
   .toc {{ display:block; position:sticky; top:var(--header); height:calc(100vh - var(--header)); width:15rem; flex:none;
           overflow-y:auto; padding:40px 0 40px 32px }}
   .toc h2 {{ display:flex; align-items:center; gap:8px; margin:0 0 12px; font:500 14px/24px var(--display); color:var(--text) }}
@@ -642,7 +641,10 @@ tr.bad td {{ background:var(--bad-bg) }}
 @media (max-width:1023px) {{
   .sidebar, .bar .mid .chip, .bar .right .btn:not(.primary) {{ display:none }}
   .layout {{ padding:0 }} .content {{ padding:28px 16px 64px }}
-  .top .bar, .tabs {{ padding:0 16px }}
+  .top .bar {{ padding:0 16px }}
+  .sidebar {{ display:none; position:fixed; left:0; top:var(--header); z-index:40; background:#fff; width:min(18rem, 85vw);
+             padding:16px 12px 40px; box-shadow:0 12px 32px rgba(3,7,18,.16) }}
+  html.nav-shown .sidebar {{ display:block }}
   h1 {{ font-size:26px; line-height:32px }}
   .stats {{ grid-template-columns:repeat(3,1fr) }} .keys .hint {{ margin-left:0 }}
 }}
@@ -650,6 +652,7 @@ tr.bad td {{ background:var(--bad-bg) }}
 </style></head><body>
 <header class="top">
  <div class="bar">
+  <button class="panel-btn nav-btn" type="button" title="Hide or show the sidebar" aria-label="Toggle sidebar"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg></button>
   <a class="brand" href="#top">""" + NAV_ICON["Relational schema (live DB)"].replace("{", "{{").replace("}", "}}") + """<span>Lab &amp; Equipment DB</span></a>
   <div class="mid">
    <label class="search"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -658,10 +661,10 @@ tr.bad td {{ background:var(--bad-bg) }}
   </div>
   <div class="right">
    <span class="btn">{server}</span>
+   <button class="panel-btn toc-btn" type="button" title="Hide or show On this page" aria-label="Toggle On this page"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/></svg></button>
    <a class="btn primary {failed_cls}" href="#tests">Tests {passed}/{total} <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></a>
   </div>
  </div>
- <nav class="tabs">{tabs}</nav>
 </header>
 <div class="layout">
 <aside class="sidebar">{nav}</aside>
@@ -743,17 +746,29 @@ addEventListener('keydown', e => {{
 const side = [...document.querySelectorAll('.sidebar .group a')];
 const toc = document.getElementById('toc');
 side.forEach(a => {{ const c = a.cloneNode(true); toc.appendChild(c); }});
-const tocLinks = [...toc.querySelectorAll('a')], tabs = [...document.querySelectorAll('.tabs a')];
+const tocLinks = [...toc.querySelectorAll('a')];
 const mark = id => {{
   const cur = side.find(a => a.getAttribute('href') === '#' + id); if (!cur) return;
   const g = cur.dataset.g;
   side.forEach(a => a.classList.toggle('on', a === cur));
   tocLinks.forEach(a => {{ a.classList.toggle('on', a.getAttribute('href') === '#' + id); a.classList.toggle('hide', a.dataset.g !== g); }});
-  tabs.forEach(a => a.classList.toggle('on', a.dataset.g === g));
 }};
 const io = new IntersectionObserver(es => es.forEach(e => {{ if (e.isIntersecting) mark(e.target.id); }}), {{rootMargin:'-40% 0px -55% 0px'}});
 document.querySelectorAll('main section').forEach(s => io.observe(s));
 mark(document.querySelector('main section').id);
+// side panels: hide / show, remembered per browser
+const root = document.documentElement, narrow = () => matchMedia('(max-width:1023px)').matches;
+const remember = (k, v) => {{ try {{ localStorage.setItem(k, v ? '1' : ''); }} catch (e) {{}} }};
+const recall = k => {{ try {{ return localStorage.getItem(k) === '1'; }} catch (e) {{ return false; }} }};
+const refit = () => dispatchEvent(new Event('resize'));
+root.classList.toggle('nav-hidden', recall('lab-nav-hidden')); root.classList.toggle('toc-hidden', recall('lab-toc-hidden'));
+document.querySelector('.nav-btn').onclick = () => {{
+  if (narrow()) root.classList.toggle('nav-shown');
+  else {{ remember('lab-nav-hidden', root.classList.toggle('nav-hidden')); refit(); }}
+}};
+document.querySelector('.toc-btn').onclick = () => {{ remember('lab-toc-hidden', root.classList.toggle('toc-hidden')); refit(); }};
+side.forEach(a => a.addEventListener('click', () => root.classList.remove('nav-shown')));
+refit();
 // search filters the sidebar; Enter jumps to the first match
 const q = document.getElementById('q');
 q.addEventListener('input', () => {{
