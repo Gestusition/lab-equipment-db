@@ -73,7 +73,7 @@ jobs:
         run: |
           test -s output/diagrams.html
           test -s docs/EER_v2.html
-          grep -q "tests passed" output/diagrams.html
+          grep -qi "tests passed" output/diagrams.html
           grep -E "tests +[0-9]+ / [0-9]+ passed" output/run.log
 
       - name: Stop the private cluster
