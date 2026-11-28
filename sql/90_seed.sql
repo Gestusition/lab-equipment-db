@@ -1,5 +1,5 @@
 -- =====================================================================
--- 90 SEED — reproducible sample data
+-- 90 SEED: reproducible sample data
 --
 -- The clock is pinned with lab.now so every time-dependent rule gives
 -- the same result whenever the script runs. History (October-November

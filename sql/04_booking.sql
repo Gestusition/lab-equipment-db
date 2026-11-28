@@ -1,5 +1,5 @@
 -- =====================================================================
--- 04 BOOKING — reservations, approval workflow, waitlist, usage logs
+-- 04 BOOKING: reservations, approval workflow, waitlist, usage logs
 --
 -- EER constructs in this module
 --   * RESERVATION is the associative entity of the ternary relationship

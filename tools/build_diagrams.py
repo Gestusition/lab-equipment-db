@@ -3,7 +3,7 @@
   * EER v2 (overview + six module pages) from docs/eer/build_eer.py
     (this also refreshes docs/EER_v2.html; no PDF is produced)
   * Relational schema diagrams, one per PostgreSQL schema, read from the
-    LIVE database catalog — tables, columns, PK / FK / UNIQUE, foreign-key
+    LIVE database catalog: tables, columns, PK / FK / UNIQUE, foreign-key
     lines, row counts; report views with the tables they read
   * The test results stored in test.result
 
@@ -319,7 +319,7 @@ def relational_svg(schema, cat):
              'orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker></defs>',
              f'<rect width="100%" height="100%" fill="#fff"/>',
              f'<text x="40" y="40" font-family="{SANS}" font-size="22" font-weight="700" fill="#0f172a">'
-             f'Schema <tspan fill="{color}">{esc(schema)}</tspan> — relational model</text>',
+             f'Schema <tspan fill="{color}">{esc(schema)}</tspan> - relational model</text>',
              f'<text x="40" y="64" font-family="{SANS}" font-size="12.5" fill="#475569">{esc(SCHEMA_TITLE.get(schema, ""))}'
              f' · {len(base)} tables, {len(views)} views, {len(fks)} foreign keys · read from the live catalog</text>']
     # edges first (under boxes)
@@ -360,7 +360,7 @@ def build_page(cat, tests, eer_pages, out_dir, git_rev):
                         f'<div class="view">{svg}</div></section>')
 
     for i, pg in enumerate(eer_pages):
-        head, _, sub = pg.title.partition("—")
+        head, _, sub = pg.title.partition(" - ")
         if i:
             name, _, rest = sub.strip().partition(":")
             title, sub = f"{head.strip()} · {name.strip().lower()}", rest.strip()
@@ -414,7 +414,7 @@ def build_page(cat, tests, eer_pages, out_dir, git_rev):
 
 PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Lab DB — all diagrams</title>
+<title>Lab DB - all diagrams</title>
 <style>
 :root {{ --bg:#eef1f5; --panel:#fff; --ink:#0f172a; --mute:#64748b; --line:#dbe1e8; --accent:#2563eb; }}
 * {{ box-sizing:border-box }}
@@ -469,7 +469,7 @@ PK = primary key, FK = foreign key, UQ = unique, <code>type?</code> = nullable, 
 {sections}
 <section id="summary"><header><h2>Database objects per schema</h2></header><div class="pad">
 <table class="grid"><tr><th>schema</th><th>tables</th><th>views</th><th>functions</th><th>triggers</th><th>indexes</th><th>types</th><th>rows</th></tr>{obj_rows}</table></div></section>
-<section id="tests"><header><h2>Test results</h2><span class="note">tests/95_tests.sql — expected vs observed outcome (accept or SQLSTATE)</span></header>
+<section id="tests"><header><h2>Test results</h2><span class="note">tests/95_tests.sql - expected vs observed outcome (accept or SQLSTATE)</span></header>
 <div class="pad" style="max-height:80vh;overflow:auto"><table class="grid"><tr><th>#</th><th>module</th><th>test</th><th>expected</th><th>observed</th><th>result</th></tr>{test_rows}</table></div></section>
 </main>
 <script>

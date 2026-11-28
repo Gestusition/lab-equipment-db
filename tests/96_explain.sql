@@ -1,5 +1,5 @@
 -- =====================================================================
--- 96 EXPLAIN — evidence for the index choices in sql/09_indexes.sql
+-- 96 EXPLAIN: evidence for the index choices in sql/09_indexes.sql
 --
 -- Runs after run_all.sql. Inside one transaction it adds bulk history
 -- (200 000 cancelled reservations; 'cancelled' rows are not blocking, so

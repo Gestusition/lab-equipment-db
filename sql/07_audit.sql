@@ -1,5 +1,5 @@
 -- =====================================================================
--- 07 AUDIT & SECURITY — change log, history protection, roles, RLS
+-- 07 AUDIT & SECURITY: change log, history protection, roles, RLS
 --
 --   * audit.change_log is RANGE-PARTITIONED by month of change; old
 --     partitions can be detached and archived without touching new ones.

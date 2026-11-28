@@ -1,5 +1,5 @@
 -- =====================================================================
--- 03 TRAINING — courses, sessions, attendance and authorization
+-- 03 TRAINING: courses, sessions, attendance and authorization
 --
 -- EER constructs in this module
 --   * M:N QUALIFIES_FOR between TRAINING_COURSE and EQUIPMENT.
