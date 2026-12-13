@@ -4,8 +4,22 @@ PostgreSQL 18 term project, Kıraç Polatkan (230303054), Arel University, Compu
 
 The database manages university laboratories and shared scientific equipment: people and
 projects, inventory, training and authorization, reservations and actual usage, maintenance,
-calibration, incidents, funding and usage charges, and an audit trail. Everything is written in
-SQL; there is no application layer.
+calibration, incidents, funding and usage charges, and an audit trail. PostgreSQL enforces the business rules. The launcher builds a
+read-only HTML explorer with sample records, diagrams, triggers and tests.
+
+## Final submission
+
+- [Final report](docs/FINAL_REPORT.pdf) and [LaTeX source](docs/FINAL_REPORT.tex)
+- [Current EER](docs/230303054_POLATKAN_EER_v2.pdf) and [measured query plans](docs/query_plans.txt)
+- [Run instructions](HELP.txt) and [Git history](https://github.com/Gestusition/lab-equipment-db/commits/main/)
+
+Open `output/diagrams.html` in the extracted submission or generate it with the launcher
+in a fresh clone. The table browser starts at `inventory.hazardous_equipment` and
+includes views, partitions and the test results. Sort or filter the snapshot offline.
+To refresh an existing demo without rebuilding the database, run
+`python tools/build_diagrams.py --port 5433 --db labdb` with psql on PATH.
+Only export sample data. The snapshot contains all visible rows from project schemas.
+The full launcher recreates its target database, so use a dedicated demo cluster.
 
 ## Modules
 
@@ -29,7 +43,7 @@ concurrency tests with recorded expected vs. observed outcomes).
 
 ## Running
 
-One command does everything, from the project folder, on any operating system:
+One command does everything, from the project folder, on any supported operating system:
 
 | System | Command |
 |---|---|

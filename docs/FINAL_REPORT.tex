@@ -1,0 +1,342 @@
+% Adapted from the supplied Arel University machine.tex template.
+% Compile twice with pdfLaTeX. The bibliography and figure are included.
+\documentclass[12pt,oneside,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,graphicx,color}
+\usepackage[english]{babel}
+\usepackage{fancyhdr,url,array}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyfoot[C]{{\footnotesize Arel Üniversitesi, Müh. Mim Fak. Bilgisayar Mühendisliği. Türkoba Mahallesi, Erguvan Sokak, No:26, K 34537, Tepekent -- Büyükçekmece, İstanbul}}
+\fancyhead[L]{\includegraphics[height=1.1cm]{arel_logo.jpeg}}
+\fancyhead[R]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\setlength{\parindent}{0cm}
+\setlength{\parskip}{\baselineskip}
+\addtolength{\voffset}{-1cm}
+\addtolength{\hoffset}{-1cm}
+\addtolength{\textwidth}{1.5cm}
+\addtolength{\headwidth}{1cm}
+\addtolength{\textheight}{2.8cm}
+\setlength{\headheight}{37pt}
+\addtolength{\topmargin}{-25pt}
+\setlength{\footskip}{37pt}
+\setlength{\emergencystretch}{2em}
+\renewcommand{\arraystretch}{1.24}
+\raggedbottom
+\title{University Research Laboratory \& Equipment Management System}
+\author{Kıraç Polatkan\\230303054\\Bilgisayar Mühendisliği / Computer Engineering\\Database Systems, Final Report}
+\date{13 December 2026}
+\begin{document}
+\maketitle
+\thispagestyle{fancy}
+\begin{abstract}
+Two researchers can each see a free instrument and request the same
+hour before either transaction commits. This project tests whether a
+PostgreSQL database can keep the reservation calendar consistent in that
+case and continue to enforce eligibility when circumstances change.
+
+The final system connects equipment, training, projects, reservations,
+usage, maintenance and funding. It extends the midterm design with
+equipment transfers, a waiting list, usage charges and an audit trail.
+The implementation contains 37 application tables, 65 foreign keys and
+50 user-defined triggers. A clean PostgreSQL 18.6 run passed all 111
+checks, including two tests with concurrent database connections.
+The second request for a contested time slot failed, as did a second
+attempt to take the last place in a training session.
+
+An offline HTML page presents the sample records alongside the EER
+model, relational diagrams, trigger definitions and test outcomes. Each
+rebuild reads the data directly from PostgreSQL.
+\end{abstract}
+
+\newpage
+\section{Introduction}
+A reservation records an intention to use equipment. Actual use may
+start later, end early or never occur. Charging for the planned interval
+would make a cancelled reservation look like a completed experiment.
+The system therefore records a booking, a usage log and a charge as
+separate facts. A reservation can exist without a usage log, and a
+logged session can remain uncharged if no grant can cover it.
+
+\subsection{Changes since the midterm}
+The proposal of 6 October 2026 focused on consistent identities,
+authorization, reservations and service history \cite{proposal}. It
+left transfers and charging for future work. Both are implemented in
+the final version. The EER overview now links six detailed module pages.
+
+\begin{table}[ht]
+\centering\small
+\caption{Changes from the submitted proposal to the final design.}
+\begin{tabular}{p{.21\linewidth}p{.29\linewidth}p{.39\linewidth}}
+\hline
+Area & Midterm & Final implementation\\\hline
+Model & 11 entity types & 31 entity types across six modules\\
+Inventory & Equipment and its lab & Components, transfers, categories and stock movements\\
+Access & Individual authorization & Courses, attendance, assessor history and expiry checks\\
+Reservations & Planned and actual use & Approval, waitlist promotion and revalidation\\
+Funding & Charging deferred & Owners, grants, dated rates and usage charges\\
+Evidence & Proposed tests & Recorded SQL outcomes, concurrent sessions and query plans\\\hline
+\end{tabular}
+\end{table}
+
+The original single-instrument booking remains central. The extra
+relations explain who may book, which laboratory is responsible,
+what happened during the session and how the cost was assigned.
+The audit schema records changes across these modules.
+
+\newpage
+\section{Procedure}
+\subsection{Building a repeatable database}
+The launcher creates a private PostgreSQL cluster and rebuilds
+\texttt{labdb}. SQL modules run in dependency order. Shared types come
+first, followed by organization, inventory, training, booking, service,
+finance, auditing, reports and indexes. The seed script uses fixed
+identifiers and sets the test clock to 1 December 2026 at 09:00 Istanbul
+time. This keeps expiry checks reproducible on later dates.
+
+\begin{enumerate}
+\item Load \path{sql/90_seed.sql}. The sample includes 15 people, six
+laboratories, 14 instruments and 22 reservations. Record actual usage
+separately. The final snapshot contains 11 usage logs and 11 charges.
+\item Run \path{tests/95_tests.sql}. Compare the observed outcome of
+each statement with its expected acceptance or SQLSTATE. For the two
+race tests, open separate PostgreSQL sessions using \texttt{dblink}.
+\item Run \path{tests/96_explain.sql} with temporary bulk history.
+Roll the transaction back before generating the data viewer.
+\item Query the catalog for keys, column types, triggers and views.
+Read the records in a read-only, repeatable-read transaction and
+embed them in \path{output/diagrams.html}.
+\end{enumerate}
+
+\subsection{Checking the sample in pgAdmin and HTML}
+The following query reproduces the initial table in the viewer.
+\begin{verbatim}
+SELECT * FROM inventory.hazardous_equipment
+ORDER BY equipment_id ASC;
+\end{verbatim}
+Both copies returned IDs 4, 6, 10 and 11 with identical field values.
+The browser shows the primary and foreign keys, column types and
+stored values. Filtering and sorting operate on the exported rows.
+A new export is needed to display later database changes.
+
+\newpage
+\section{Theory}
+\subsection{Mapping the EER model}
+A person has one identifier even when the same individual is both an
+academic and a technician. Each role table shares its primary key
+with the person table. This represents overlapping membership without
+copying the person's name. Equipment uses a similar mapping for
+hazardous and calibratable items \cite{elmasri}.
+
+A component number identifies a part only within its owning instrument.
+The weak entity therefore uses the composite key
+$(\mathrm{equipment\_id},\mathrm{component\_no})$. The authorization
+relation links a trainee, an assessor and an instrument. A separate
+identifier allows the same trainee to obtain successive authorizations
+without losing the earlier records.
+
+\subsection{Dependencies and normalization}
+A laboratory identifier determines its laboratory details. Repeating
+those details in every equipment row would require several updates after
+a rename. The equipment table instead references the laboratory.
+A separate phone relation stores multiple numbers per person. These
+choices remove repeating groups and transitive dependencies from the
+corresponding base tables \cite{silberschatz}.
+
+A unique reservation reference permits at most one usage log for a
+reservation. The database derives hours from the actual timestamps.
+A charge references one usage log and records the applicable rate.
+Keeping the historical charge separate from today's rate card preserves
+the record of what was billed.
+
+\subsection{Time as an integrity constraint}
+For blocking bookings $i$ and $j$ on the same instrument with time ranges
+$P_i$ and $P_j$, the rule is
+\[
+ i\ne j \quad\Longrightarrow\quad P_i\cap P_j=\emptyset.
+\]
+A unique start time cannot detect partially overlapping periods.
+The implementation uses a GiST exclusion constraint on equipment
+equality and range overlap. Requested, approved and completed bookings
+participate. A cancelled booking frees its interval.
+
+\newpage
+\section{Results}
+\subsection{Database contents and validation}
+The final catalog contains 37 application tables, 19 ordinary views,
+one materialized view, 65 foreign keys and 50 user-defined triggers.
+The 427 table rows include 164 audit entries. The 13 audit partitions
+are counted through their parent. Counting the partitions again would
+duplicate those entries. The test results are kept separately.
+
+\begin{table}[ht]
+\centering\small
+\caption{SQL validation on PostgreSQL 18.6. No test was skipped.}
+\begin{tabular}{lrr@{\qquad}lrr}
+\hline
+Module & Tests & Passed & Module & Tests & Passed\\\hline
+Organization &15&15& Inventory &17&17\\
+Training &10&10& Booking &33&33\\
+Service &13&13& Finance &10&10\\
+Audit &5&5& Security &6&6\\
+Concurrency &2&2& Total &111&111\\\hline
+\end{tabular}
+\end{table}
+
+A negative test passes when the database rejects an invalid operation
+for the expected reason. Table~\ref{tab:cases} shows examples from the
+stored test results. The two concurrent tests each held the first
+transaction open while a second session attempted a conflicting write.
+
+\begin{table}[ht]
+\centering\small
+\caption{Selected results from \texttt{test.result}.}
+\label{tab:cases}
+\begin{tabular}{rlrr}
+\hline
+ID & Operation & Expected & Observed\\\hline
+43 & Overlapping booking &23P01&23P01\\
+50 & Expired authorization &LB002&LB002\\
+54 & Calibration expires during booking &LB003&LB003\\
+68 & Cancellation promotes a waiting user &accept&accept\\
+70 & Revocation cancels future bookings &accept&accept\\
+95 & Charge exceeds available funds &LB007&LB007\\
+110 & Two requests for one time slot &23P01&23P01\\
+111 & Two requests for the last seat &LB002&LB002\\\hline
+\end{tabular}
+\end{table}
+
+The security tests also confirmed that a researcher can request a
+booking through the database function while direct writes are denied.
+Row-level policies restrict a researcher to personal bookings and a
+manager to the relevant laboratory.
+
+\newpage
+\subsection{Index experiments}
+The experiment inserted 200,000 cancelled bookings and 20 pending
+requests in one transaction. After updating the planner statistics,
+the script executed each query with \texttt{EXPLAIN ANALYZE}. The
+transaction rolled back the extra rows and temporary schema changes.
+Table~\ref{tab:plans} reports one Windows run. The accompanying
+\path{docs/query_plans.txt} contains the recorded execution plans.
+
+\begin{table}[ht]
+\centering\small
+\caption{Execution times in milliseconds. Each comparison is described below.}
+\label{tab:plans}
+\begin{tabular}{lrr}
+\hline
+Query & Indexed plan & Comparison plan\\\hline
+Last 20 reservations of one person &0.031&45.130\\
+Pending requests for one instrument &0.020&0.054\\
+Blocking periods for one instrument &0.015&42.465\\\hline
+\end{tabular}
+\end{table}
+
+\textbf{Personal history.} The index on person and descending start
+time lets PostgreSQL stop after the first 20 matches. Dropping this
+index produced a parallel sequential scan. This query showed the
+largest absolute difference in the recorded run.
+
+\textbf{Approval queue.} The partial index contains only requested
+bookings. Without it, the planner could still use a bitmap scan on the
+exclusion index. Both plans were fast on this sample.
+
+\textbf{Availability.} The GiST index also serves searches for
+blocking periods. Removing the blocking-status predicate made the
+partial index ineligible. That comparison changes the query semantics
+because cancelled bookings can then qualify. It illustrates the
+importance of the predicate and cannot isolate the cost of the index
+alone.
+
+These measurements describe one data distribution and cache state.
+Repeated runs with different ratios of pending and cancelled records
+would give a stronger estimate of the benefit under regular use.
+
+\newpage
+\section{Remarks and Recommendations}
+\subsection{Implementation challenges and solutions}
+\textbf{Concurrent access.} A preliminary availability query can show
+the same free slot to two sessions. The exclusion constraint resolves
+the booking conflict at write time. Session capacity needs a different
+rule because it depends on the number of attendees. The
+\texttt{attendance\_rules} trigger locks the training session row
+before checking capacity. The second writer then sees the first
+writer's committed seat allocation.
+
+\textbf{Eligibility after approval.} A booking can become invalid
+after a membership ends or an authorization is revoked.
+The \texttt{reservation\_eligible} trigger checks a request before
+insertion or a relevant edit. Changes in other tables call
+\texttt{revalidate\_future} to reconsider affected reservations.
+The calibration check covers the entire interval.
+
+\textbf{Reusing a cancelled slot.} The following trigger from
+\path{sql/04_booking.sql} handles both cancellation and rejection.
+\begin{verbatim}
+CREATE TRIGGER release_slot
+    AFTER UPDATE OF status ON booking.reservation
+    FOR EACH ROW
+    WHEN (OLD.status IN ('requested', 'approved')
+      AND NEW.status IN ('cancelled', 'rejected'))
+    EXECUTE FUNCTION booking.trg_release_slot();
+\end{verbatim}
+The function examines waiting requests in creation order, using the
+entry ID to break ties. It locks candidates with \texttt{SKIP LOCKED}
+and calls the normal reservation function. A candidate who cannot
+currently book stays on the list. Test 68 verified both the promoted
+entry and its approved reservation.
+
+\textbf{Grant balances.} Two charges could each fit the same remaining
+balance when checked independently. The charge trigger locks the grant
+row before checking the available amount. Test 95 verified rejection
+of an excessive charge. A separate two-session budget test would be a
+useful extension.
+
+\newpage
+\subsection{Reviewing the submission}
+Extract the complete archive. Open \path{output/diagrams.html} to inspect
+the sample without installing a server. The page includes 37 application
+tables, 20 views, 13 audit partitions and the test result table. The
+opening inventory table contains four records. Select the booking schema
+and the reservation table to inspect the 22 bookings. Open the trigger
+and test sections to trace the rules discussed above.
+
+To reproduce the results, install PostgreSQL 18 with its contributed
+extensions and Python 3.8 or later. Run the appropriate command from
+the project directory.
+\begin{verbatim}
+Windows PowerShell     .\run.cmd
+macOS or Linux         sh ./run
+\end{verbatim}
+The launcher rebuilds the project database in a private cluster and
+opens the regenerated page. Use an extracted copy with an unused port.
+The log records each SQL module and query plan. The demonstration clock
+stays fixed for reproducibility, while audit timestamps can vary by run.
+
+\subsection{Limitations}
+The seed data demonstrates the rules on a small university inventory.
+The HTML export includes the records visible to the exporting account.
+It should contain sample data only. A deployment with private records
+would require authenticated, role-specific views and a review of which
+fields may be exported. The first priorities for further testing are
+concurrent charges and larger mixed workloads.
+
+\begingroup
+\small
+\setlength{\parskip}{0pt}
+\begin{thebibliography}{9}
+\setlength{\itemsep}{4pt}
+\bibitem{proposal} K. Polatkan, \emph{University Research Laboratory
+\& Equipment Management System}, midterm proposal and EER v1,
+Arel University, 6 October 2026.
+\bibitem{elmasri} R. Elmasri and S. B. Navathe, \emph{Fundamentals
+of Database Systems}, 7th ed., Pearson, 2016.
+\bibitem{silberschatz} A. Silberschatz, H. F. Korth and S. Sudarshan,
+\emph{Database System Concepts}, 7th ed., McGraw-Hill, 2019.
+\bibitem{code} K. Polatkan, \emph{Laboratory database}, SQL, tests and
+design notes. \url{https://github.com/Gestusition/lab-equipment-db}
+\end{thebibliography}
+\endgroup
+\end{document}
