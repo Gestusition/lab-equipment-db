@@ -732,7 +732,7 @@ tr.bad td {{ background:var(--bad-bg) }}
 <p class="lead">Browse laboratory records, inspect relationships and review the database tests.</p>
 <p class="meta">Generated {now} from the live catalog of <b>{db}</b> · {neer} EER pages, {nrel} relational diagrams</p>
 </div>
-<div class="resources"><a href="../docs/FINAL_REPORT.pdf">Final report (PDF)</a><a href="../docs/FINAL_REPORT.tex">LaTeX source</a><a href="../docs/230303054_POLATKAN_EER_v2.pdf">EER (PDF)</a><a href="{history}">Git history</a></div>
+<div class="resources"><a href="../docs/FINAL_REPORT.pdf">Final report (PDF)</a><a href="../docs/FINAL_REPORT.tex">Report TeX</a><a href="../docs/230303054_POLATKAN_EER_v2.pdf">EER (PDF)</a><a href="../docs/230303054_POLATKAN_EER_v2.tex">EER TeX</a><a href="{history}">Git history</a></div>
 <dl class="card stats">
  <div><dt>Tables</dt><dd>{ntab}</dd></div>
  <div><dt>Views</dt><dd>{nview}</dd></div>
