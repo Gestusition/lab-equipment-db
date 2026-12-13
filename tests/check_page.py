@@ -12,4 +12,6 @@ assert hazards["columns"][0]["name"] == "equipment_id"
 assert [row[0] for row in hazards["data"]] == ["4", "6", "10", "11"]
 assert sum(len(t["data"]) for t in tables.values() if t["kind"] == "partition") == len(tables["audit.change_log"]["data"])
 assert "FINAL_REPORT.pdf" in html and "Git history" in html
+for source in ("FINAL_REPORT.tex", "230303054_POLATKAN_EER_v2.tex"):
+    assert f'../docs/{source}' in html and (Path("docs") / source).is_file()
 print("Verified", len(tables), "relations in the HTML snapshot.")

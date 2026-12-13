@@ -53,3 +53,10 @@ beside the source. The bibliography and tables are included in the TeX.
 
 pdflatex -halt-on-error FINAL_REPORT.tex
 pdflatex -halt-on-error FINAL_REPORT.tex
+
+5. Rebuild the EER diagram separately (optional)
+In docs/, compile the seven-page diagram with pdfLaTeX. The source
+contains editable TikZ shapes, labels and links. It uses TikZ, geometry
+and Helvetica (PSNFSS). It does not need the existing PDF or the logo.
+
+pdflatex -halt-on-error 230303054_POLATKAN_EER_v2.tex
