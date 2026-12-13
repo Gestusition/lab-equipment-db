@@ -1,0 +1,55 @@
+University Research Laboratory & Equipment Management System
+Kıraç Polatkan | 230303054 | Database Systems
+
+1. Review the submission without installing PostgreSQL
+Extract the ZIP completely. Open output/diagrams.html in Chrome, Edge,
+Firefox or Safari. Keep the folders together so the links work.
+The page starts at inventory.hazardous_equipment, sorted by equipment_id.
+Choose a schema and table, filter values, or click a column to sort.
+Review the EER pages, relational diagrams, triggers and 111 SQL tests
+using the sidebar. The HTML file is a read-only snapshot.
+
+The final report is docs/FINAL_REPORT.pdf. Its source and logo are
+docs/FINAL_REPORT.tex and docs/arel_logo.jpeg. The current model is
+docs/230303054_POLATKAN_EER_v2.pdf. GIT_HISTORY.txt in the submission
+lists the commits and links. The repository is available at
+https://github.com/Gestusition/lab-equipment-db
+
+2. Rebuild in a fresh project folder
+Install PostgreSQL 18 (server, command-line tools and contrib extensions)
+and Python 3.8+. No Python packages are required for the database.
+Run one command in the folder containing run_all.sql as a normal user.
+
+Windows PowerShell     .\run.cmd
+macOS or Linux         sh ./run
+
+The launcher creates a private cluster in .pgdata on port 5433. It drops
+and recreates the demo database labdb on each run. Use a fresh extraction
+and do not point it at a database containing work you need to keep.
+If 5433 is occupied, add --port 55439 on first use. Use --no-open to
+suppress browser launch. See output/run.log for the plans and results.
+The HTML page opens after generation. The launchers rebuild the database,
+sample rows, tests and HTML. The PDF files are included separately.
+
+To stop the private cluster, use .\run.cmd --stop or sh ./run --stop.
+
+3. Inspect the demo from pgAdmin
+While the private server is running, connect to localhost on the chosen
+port as postgres and select labdb. Use Query Tool to run
+
+SELECT * FROM inventory.hazardous_equipment ORDER BY equipment_id ASC;
+
+The sample contains IDs 4, 6, 10 and 11. To refresh the HTML after edits
+without recreating labdb, put psql on PATH and run the following command
+with the correct port. On macOS/Linux replace python with python3.
+
+python tools/build_diagrams.py --port 5433 --db labdb
+
+Export only demonstration data. The page embeds all displayed records.
+
+4. Rebuild the final report (optional)
+From docs/, use pdfLaTeX twice to resolve references. Keep arel_logo.jpeg
+beside the source. The bibliography and tables are included in the TeX.
+
+pdflatex -halt-on-error FINAL_REPORT.tex
+pdflatex -halt-on-error FINAL_REPORT.tex

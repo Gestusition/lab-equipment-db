@@ -5,6 +5,7 @@
   * Relational schema diagrams, one per PostgreSQL schema, read from the
     LIVE database catalog: tables, columns, PK / FK / UNIQUE, foreign-key
     lines, row counts, trigger counts; report views with the tables they read
+  * Read-only table, partition and view data with client-side filtering
   * Every trigger (table, timing and events, condition, function)
   * The test results stored in test.result
 
@@ -121,6 +122,57 @@ def psql_json(args, sql):
     if r.returncode != 0:
         raise RuntimeError(r.stderr.decode("utf-8", "replace").strip())
     return json.loads(r.stdout.decode("utf-8"))
+
+
+def data_snapshot(args, cat):
+    """Read project relations in one repeatable-read transaction, including empty tables."""
+    relations = [t for t in cat["tables"] if t["schema"] in SCHEMA_ORDER[1:]]
+    extra = psql_json(args, """
+        SELECT coalesce(json_agg(json_build_object(
+            'schema', n.nspname, 'name', c.relname, 'kind', CASE WHEN c.relispartition THEN 'partition' ELSE 'r' END,
+            'columns', (SELECT json_agg(json_build_object('name', a.attname,
+                'type', format_type(a.atttypid,a.atttypmod),
+                'pk', EXISTS(SELECT FROM pg_constraint k WHERE k.conrelid=c.oid
+                             AND k.contype='p' AND a.attnum=ANY(k.conkey))) ORDER BY a.attnum)
+                FROM pg_attribute a WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped)
+        ) ORDER BY c.relname), '[]'::json)
+        FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+        WHERE (n.nspname='audit' AND c.relispartition AND c.relkind='r')
+           OR (n.nspname='test' AND c.relname='result' AND c.relkind='r')
+    """)
+    def ident(name):
+        return '"' + name.replace('"', '""') + '"'
+
+    queries = ["BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;"]
+    snapshot = []
+    for t in relations + extra:
+        columns = t["columns"]
+        name = ident(t["schema"]) + "." + ident(t["name"])
+        keys = [ident(c["name"]) for c in columns if c["pk"]]
+        # PostgreSQL text output preserves numeric precision, intervals and timestamps.
+        values = ", ".join(ident(c["name"]) + "::text" for c in columns)
+        order = " ORDER BY " + ", ".join(keys) if keys else ""
+        queries.append(f"SELECT coalesce(json_agg(r.val),'[]'::json) FROM "
+                       f"(SELECT json_build_array({values}) AS val FROM {name}{order}) r;")
+        snapshot.append({k: t[k] for k in ("schema", "name", "kind", "columns")})
+    queries.append("COMMIT;")
+    cmd = [args.psql, "-X", "-qAt", "-v", "ON_ERROR_STOP=1", "-h", args.host, "-p", str(args.port),
+           "-U", args.user, "-d", args.db, "-f", "-"]
+    result = subprocess.run(cmd, input="\n".join(queries).encode(), capture_output=True,
+                            env=dict(os.environ, PGCLIENTENCODING="UTF8"))
+    if result.returncode:
+        raise RuntimeError(result.stderr.decode("utf8", "replace"))
+    lines = result.stdout.splitlines()
+    if len(lines) != len(snapshot):
+        raise RuntimeError("Incomplete relation snapshot")
+    for t, line in zip(snapshot, lines):
+        t["data"] = json.loads(line)
+    return snapshot
+
+
+def page_asset(name):
+    with open(os.path.join(ROOT, "tools", name), encoding="utf8") as f:
+        return f.read()
 
 
 def esc(s):
@@ -411,7 +463,7 @@ def build_page(cat, tests, eer_pages, out_dir, git_rev):
     schemas = sorted({t["schema"] for t in cat["tables"]},
                      key=lambda s: (SCHEMA_ORDER.index(s) if s in SCHEMA_ORDER else 99, s))
     schemas = [s for s in schemas if any(t["schema"] == s for t in cat["tables"])]
-    sections, nav = [], []
+    sections, nav = [], [("Explore", "records", "Table data")]
 
     def section(sid, group, title, svg, note=""):
         nav.append((group, sid, title))
@@ -484,7 +536,12 @@ def build_page(cat, tests, eer_pages, out_dir, git_rev):
 
     now = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     page = PAGE.format(
-        font_face=font_face(),
+        font_face=font_face(), browser=page_asset("records.html"),
+        browser_js=page_asset("records.js"), browser_css=page_asset("records.css"),
+        snapshot=json.dumps(cat["snapshot"], separators=(",", ":")).replace("<", r"\u003c"),
+        history="../GIT_HISTORY.txt" if os.path.isfile(os.path.join(ROOT, "GIT_HISTORY.txt"))
+                else "https://github.com/Gestusition/lab-equipment-db/commits/main/",
+
         nav="".join(nav_html), sections="".join(sections), now=now, rev=esc(git_rev.split()[0]), dirty=" +" if " " in git_rev else "",
         server=esc(" ".join(cat["server"].split()[:2])), db=esc(cat["database"]),
         ntab=ntab, nview=nview, nfk=len(cat["fks"]), nrows=f"{nrows:,}", passed=passed, total=len(tests),
@@ -649,6 +706,7 @@ tr.bad td {{ background:var(--bad-bg) }}
   .stats {{ grid-template-columns:repeat(3,1fr) }} .keys .hint {{ margin-left:0 }}
 }}
 @media (max-width:640px) {{ .search {{ display:none }} .brand span {{ display:none }} .stats {{ grid-template-columns:repeat(2,1fr) }} }}
+{browser_css}
 </style></head><body>
 <header class="top">
  <div class="bar">
@@ -671,17 +729,21 @@ tr.bad td {{ background:var(--bad-bg) }}
 <main class="content" id="top">
 <div class="hero">
 <h1>Lab &amp; Equipment DB</h1>
-<p class="lead">EER model, relational schema, triggers and test results of the university research laboratory database.</p>
+<p class="lead">Browse laboratory records, inspect relationships and review the database tests.</p>
 <p class="meta">Generated {now} from the live catalog of <b>{db}</b> · {neer} EER pages, {nrel} relational diagrams</p>
 </div>
+<div class="resources"><a href="../docs/FINAL_REPORT.pdf">Final report (PDF)</a><a href="../docs/FINAL_REPORT.tex">LaTeX source</a><a href="../docs/230303054_POLATKAN_EER_v2.pdf">EER (PDF)</a><a href="{history}">Git history</a></div>
 <dl class="card stats">
  <div><dt>Tables</dt><dd>{ntab}</dd></div>
  <div><dt>Views</dt><dd>{nview}</dd></div>
  <div><dt>Foreign keys</dt><dd>{nfk}</dd></div>
  <div><dt>Triggers</dt><dd>{ntrg}</dd></div>
- <div><dt>Seed rows</dt><dd>{nrows}</dd></div>
+ <div><dt>Table rows</dt><dd>{nrows}</dd></div>
  <div class="{failed_cls}"><dt>Tests passed</dt><dd>{passed}/{total}</dd></div>
 </dl>
+{browser}
+<script id="snapshot" type="application/json">{snapshot}</script>
+<script>{browser_js}</script>
 <div class="keys">
  <span><i class="k pk">PK</i>primary key</span><span><i class="k fk">FK</i>foreign key</span><span><i class="k uq">UQ</i>unique</span>
  <span><code>type?</code>nullable</span><span><i class="k dash"></i>other module</span>
@@ -792,6 +854,7 @@ def generate(psql="psql", host="localhost", port="5432", user="postgres", db="la
     eer_html = build_eer.build()                      # refreshes docs/EER_v2.html
     log(f"  EER v2 html      {eer_html}")
     cat = psql_json(args, CATALOG_SQL)
+    cat["snapshot"] = data_snapshot(args, cat)
     try:
         tests = psql_json(args, TESTS_SQL)
     except RuntimeError:
@@ -802,6 +865,14 @@ def generate(psql="psql", host="localhost", port="5432", user="postgres", db="la
         rev = (rev or "?") + (" (+ uncommitted changes)" if dirty else "")
     except OSError:
         rev = "?"
+    if not os.path.exists(os.path.join(ROOT, ".git")):
+        rev = "?"
+        history_path = os.path.join(ROOT, "GIT_HISTORY.txt")
+        if os.path.isfile(history_path):
+            with open(history_path, encoding="utf-8-sig") as f:
+                match = re.search(r"Submitted revision: ([a-f0-9]{40})", f.read())
+            if match:
+                rev = match[1][:7]
     path, n = build_page(cat, tests, list(build_eer.PAGES), out, rev)
     log(f"  Diagrams page    {path}   ({n} diagrams)")
     return path
