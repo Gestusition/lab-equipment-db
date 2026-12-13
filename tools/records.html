@@ -1,0 +1,12 @@
+<section id="records">
+<header><div><h2>Table data</h2><p class="note">Read-only snapshot from PostgreSQL. Select a column to sort the rows.</p></div></header>
+<div class="card">
+<div class="filters">
+<label>Schema<select id="schema"></select></label>
+<label>Table or view<select id="relation"></select></label>
+<label>Filter rows<input type="search" id="match" placeholder="Search all columns"></label>
+</div>
+<div class="query"><code id="statement"></code><span id="kind"></span></div>
+<div class="scroll" tabindex="0" aria-label="Scrollable database records"><table class="grid" id="data-grid"><thead></thead><tbody></tbody></table></div>
+<footer><span id="range" aria-live="polite"></span><button id="prev">Previous</button><button id="next">Next</button></footer>
+</div></section>
